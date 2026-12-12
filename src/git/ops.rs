@@ -59,6 +59,12 @@ pub fn discard(repo: &Repo, change: &Change) -> Result<()> {
     run(repo, &["restore", "--", &change.path])
 }
 
+/// Move a file or folder from the working tree to the trash. Used by the
+/// Explorer's delete action, so removal can still be undone outside ongit.
+pub fn delete_path(repo: &Repo, path: &str) -> Result<()> {
+    move_to_trash(&repo.root().join(path))
+}
+
 /// Apply a patch produced by [`super::patch::build`]. `cached` targets the
 /// index (staging/unstaging) and otherwise the working tree (discarding).
 pub fn apply_patch(repo: &Repo, patch: &str, cached: bool) -> Result<()> {

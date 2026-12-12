@@ -7,6 +7,7 @@ pub mod changes;
 pub mod commit;
 pub mod diff;
 pub mod explorer;
+pub mod file_icons;
 pub mod file_view;
 pub mod graph;
 pub mod menu;

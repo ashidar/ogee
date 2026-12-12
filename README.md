@@ -87,6 +87,7 @@ opening a folder starts in the file tree.
 | `j` / `k` | move through the file tree |
 | `g` / `G`, `Home` / `End` | first / last |
 | `enter`, `space` | open the selected file or toggle a folder |
+| hover a row | show ⊞ expand-all / ⊟ collapse-all (folders), ⧉ copy name, ✎ rename and ✕ delete icons |
 | `tab` | switch between the file tree / change list and the editor |
 
 **Editor**
@@ -143,8 +144,13 @@ icon shows the total number of staged and unstaged files as a small badge.
 
 The Explorer lists tracked and untracked files (respecting `.gitignore` in a git
 repository); click a folder to expand or collapse it and a file to open it in a
-tab. A plain directory is read from disk directly, so the same tree and editor
-work without a repository.
+tab. Each file shows a language icon chosen from its extension (falling back to
+a plain file icon); with `icons = "unicode"` the tree uses a generic document
+glyph instead. Hovering over a row reveals its actions on the right: folders
+show expand-all, collapse-all, copy-name, rename and delete, while files show
+copy-name, rename and delete. Deletes move the entry to the Trash, and a rename
+keeps open tabs pointing at the new path. A plain directory is read from disk
+directly, so the same tree and editor work without a repository.
 
 ![Working-tree Explorer and file editor](docs/screenshot-explorer.png)
 

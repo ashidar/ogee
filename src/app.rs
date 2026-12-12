@@ -103,6 +103,37 @@ pub enum ChangeAction {
     Discard,
 }
 
+/// Actions shown on the right of a hovered Explorer row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplorerAction {
+    ExpandAll,
+    CollapseAll,
+    CopyName,
+    Rename,
+    Delete,
+}
+
+impl ExplorerAction {
+    /// Icon drawn in the row. Folders offer every action; files omit the
+    /// two expand/collapse ones.
+    pub fn glyph(self) -> &'static str {
+        match self {
+            ExplorerAction::ExpandAll => "⊞",
+            ExplorerAction::CollapseAll => "⊟",
+            ExplorerAction::CopyName => "⧉",
+            ExplorerAction::Rename => "✎",
+            ExplorerAction::Delete => "✕",
+        }
+    }
+}
+
+/// Inline prompt for renaming a file or folder.
+#[derive(Debug, Clone)]
+pub struct RenamePrompt {
+    pub path: String,
+    pub input: Input,
+}
+
 /// Primary activities in the left activity bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
@@ -251,6 +282,7 @@ pub enum Confirm {
     DiscardAll(Vec<Change>),
     StageAllAndCommit,
     QuitUnsaved(Vec<String>),
+    Delete { path: String, is_dir: bool },
 }
 
 impl Confirm {
@@ -287,6 +319,13 @@ impl Confirm {
                 }
                 message.push_str("\nSave before quitting?");
                 message
+            }
+            Confirm::Delete { path, is_dir } => {
+                if *is_dir {
+                    format!("Delete the folder {path}?\n\nIts contents are moved to the Trash.")
+                } else {
+                    format!("Delete {path}?\n\nIt is moved to the Trash.")
+                }
             }
         }
     }
@@ -334,6 +373,7 @@ pub struct HitAreas {
     pub title_help: Rect,
     pub menu_button: Rect,
     pub menu_items: Vec<(Rect, usize)>,
+    pub explorer_actions: Vec<(Rect, usize, ExplorerAction)>,
     pub sidebar_divider: Rect,
 }
 
@@ -413,6 +453,8 @@ pub struct App {
     pub menu_open: bool,
     pub menu_cursor: usize,
     pub hover_menu: Option<usize>,
+    pub hover_explorer_action: Option<(usize, ExplorerAction)>,
+    pub rename: Option<RenamePrompt>,
     pub hover_title: Option<TitleAction>,
     pub hover_commit: Option<CommitAction>,
     pub hover_commit_input: bool,
@@ -514,6 +556,8 @@ impl App {
             menu_open: false,
             menu_cursor: 0,
             hover_menu: None,
+            hover_explorer_action: None,
+            rename: None,
             hover_title: None,
             hover_commit: None,
             hover_commit_input: false,
@@ -1165,6 +1209,162 @@ impl App {
         }
     }
 
+    /// Move keyboard focus to an Explorer row before acting on it.
+    fn select_explorer_row(&mut self, index: usize) {
+        self.focus = Focus::Changes;
+        self.editing = false;
+        self.file_editing = false;
+        self.explorer.selected = index;
+    }
+
+    /// Run a hover action for the Explorer row at `index`.
+    fn run_explorer_action(&mut self, index: usize, action: ExplorerAction) {
+        let Some(entry) = self.explorer.visible.get(index).cloned() else {
+            return;
+        };
+        self.select_explorer_row(index);
+        match action {
+            ExplorerAction::ExpandAll if entry.is_dir => self.explorer.expand_all(&entry.path),
+            ExplorerAction::CollapseAll if entry.is_dir => self.explorer.collapse_all(&entry.path),
+            ExplorerAction::CopyName => {
+                let name = entry_name(&entry.path).to_string();
+                match crate::clipboard::copy(&name) {
+                    Ok(()) => self.set_info(format!("Copied {name}")),
+                    Err(err) => self.set_error(format!("copy failed: {err}")),
+                }
+            }
+            ExplorerAction::Rename => self.begin_rename(&entry.path),
+            ExplorerAction::Delete => self.request_delete(&entry.path, entry.is_dir),
+            ExplorerAction::ExpandAll | ExplorerAction::CollapseAll => {}
+        }
+    }
+
+    fn begin_rename(&mut self, path: &str) {
+        if !self.repo.root().join(path).exists() {
+            self.set_error(format!("{path} no longer exists"));
+            return;
+        }
+        let name = entry_name(path);
+        let mut input = Input::default();
+        input.set(name);
+        self.rename = Some(RenamePrompt {
+            path: path.to_string(),
+            input,
+        });
+    }
+
+    fn apply_rename(&mut self) {
+        let Some(prompt) = self.rename.take() else {
+            return;
+        };
+        let name = prompt.input.text().trim().to_string();
+        if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+            self.rename = Some(prompt);
+            self.set_error("Enter a name without slashes".to_string());
+            return;
+        }
+        let parent = prompt
+            .path
+            .rsplit_once('/')
+            .map(|(parent, _)| parent)
+            .unwrap_or("");
+        let new_path = if parent.is_empty() {
+            name
+        } else {
+            format!("{parent}/{name}")
+        };
+        if new_path == prompt.path {
+            return;
+        }
+        let old_absolute = self.repo.root().join(&prompt.path);
+        let new_absolute = self.repo.root().join(&new_path);
+        if !old_absolute.exists() {
+            self.set_error(format!("{} no longer exists", prompt.path));
+            return;
+        }
+        if new_absolute.exists() {
+            // A case-only rename points at the same file on a case-insensitive
+            // filesystem and should still go ahead.
+            let same = old_absolute.canonicalize().ok() == new_absolute.canonicalize().ok();
+            if !same {
+                self.rename = Some(prompt);
+                self.set_error(format!("{new_path} already exists"));
+                return;
+            }
+        }
+        if let Err(err) = std::fs::rename(&old_absolute, &new_absolute) {
+            self.rename = Some(prompt);
+            self.set_error(format!("rename failed: {err}"));
+            return;
+        }
+        let from = prompt.path;
+        self.rebase_tabs(&from, &new_path);
+        self.explorer.rebase(&from, &new_path);
+        self.refresh();
+        self.explorer.reveal(&new_path);
+        self.focus = Focus::Changes;
+        self.set_info(format!("Renamed {from} to {new_path}"));
+    }
+
+    fn request_delete(&mut self, path: &str, is_dir: bool) {
+        if let Some(dirty) = self.dirty_under(path) {
+            self.set_error(format!(
+                "Unsaved changes in {dirty} — save or close it before deleting"
+            ));
+            return;
+        }
+        if !self.repo.root().join(path).exists() {
+            self.set_error(format!("{path} no longer exists"));
+            return;
+        }
+        self.confirm = Some(Confirm::Delete {
+            path: path.to_string(),
+            is_dir,
+        });
+    }
+
+    /// The first open editor tab with unsaved changes at or below `path`.
+    fn dirty_under(&self, path: &str) -> Option<String> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| tab.file.as_ref())
+            .find(|file| file.dirty && path_is_under(&file.path, path))
+            .map(|file| file.path.clone())
+    }
+
+    /// Keep open tabs pointing at the new locations after a rename.
+    fn rebase_tabs(&mut self, from: &str, to: &str) {
+        for tab in &mut self.tabs {
+            match &mut tab.kind {
+                TabKind::Diff { path, .. } | TabKind::File { path } => {
+                    if let Some(next) = rebase_path(path, from, to) {
+                        *path = next;
+                    }
+                }
+                TabKind::Commit { .. } => {}
+            }
+            if let Some(file) = tab.file.as_mut()
+                && let Some(next) = rebase_path(&file.path, from, to)
+            {
+                file.path = next;
+            }
+        }
+    }
+
+    fn close_tabs_under(&mut self, path: &str) {
+        let indices: Vec<usize> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, tab)| tab_path(tab).is_some_and(|tab_path| path_is_under(tab_path, path)))
+            .map(|(index, _)| index)
+            .rev()
+            .collect();
+        for index in indices {
+            self.close_tab(index);
+        }
+    }
+
     fn save_active_file(&mut self) {
         let Some(index) = self.active_tab else {
             return;
@@ -1351,10 +1551,17 @@ impl App {
         self.hover_divider = false;
         self.hover_diff_divider = false;
         self.hover_menu = None;
+        self.hover_explorer_action = None;
         self.hover_title = None;
         self.hover_commit = None;
         self.hover_commit_input = false;
         self.hover_commit_option = None;
+
+        if self.rename.is_some() {
+            self.handle_rename_key(key);
+            return Ok(());
+        }
+
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             if self.confirm.is_none() && self.copy_selection() {
                 return Ok(());
@@ -1569,6 +1776,32 @@ impl App {
         }
     }
 
+    fn handle_rename_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc {
+            self.rename = None;
+            return;
+        }
+        if key.code == KeyCode::Enter {
+            self.apply_rename();
+            return;
+        }
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let Some(prompt) = self.rename.as_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Char('u') if control => prompt.input.clear(),
+            KeyCode::Char(ch) if !control => prompt.input.insert(ch),
+            KeyCode::Backspace => prompt.input.backspace(),
+            KeyCode::Delete => prompt.input.delete(),
+            KeyCode::Left => prompt.input.left(),
+            KeyCode::Right => prompt.input.right(),
+            KeyCode::Home => prompt.input.home(),
+            KeyCode::End => prompt.input.end(),
+            _ => {}
+        }
+    }
+
     fn handle_confirm_key(&mut self, key: KeyEvent) {
         if let Some(Confirm::QuitUnsaved(_)) = &self.confirm {
             match key.code {
@@ -1640,6 +1873,14 @@ impl App {
                     self.should_quit = true;
                 }
             }
+            Confirm::Delete { path, .. } => match ops::delete_path(&self.repo, &path) {
+                Ok(()) => {
+                    self.close_tabs_under(&path);
+                    self.refresh();
+                    self.set_info(format!("Moved {path} to the Trash"));
+                }
+                Err(err) => self.set_error(format!("delete failed: {err}")),
+            },
         }
     }
 
@@ -2268,6 +2509,9 @@ impl App {
     }
 
     pub fn on_mouse(&mut self, mouse: MouseEvent) {
+        if self.rename.is_some() {
+            return;
+        }
         let position = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
@@ -2468,6 +2712,12 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_explorer_action = self
+            .hits
+            .explorer_actions
+            .iter()
+            .find(|(rect, _, _)| rect.contains(position))
+            .map(|(_, index, action)| (*index, *action));
         self.hover_commit_input = self.hits.commit_input.contains(position);
         self.hover_commit = if self.hits.commit_button.contains(position) {
             Some(CommitAction::Commit)
@@ -2557,6 +2807,17 @@ impl App {
     fn on_click(&mut self, column: u16, row: u16) {
         let position = Position::new(column, row);
         self.update_hover(column, row);
+
+        if let Some((_, index, action)) = self
+            .hits
+            .explorer_actions
+            .iter()
+            .find(|(rect, _, _)| rect.contains(position))
+            .copied()
+        {
+            self.run_explorer_action(index, action);
+            return;
+        }
 
         if self.commit_options_open {
             let item = self
@@ -2881,7 +3142,7 @@ impl App {
         self.hover_line_action = None;
         self.hover_graph = None;
         self.hover_menu = None;
-        self.hover_menu = None;
+        self.hover_explorer_action = None;
         let position = Position::new(column, row);
 
         if self
@@ -3015,6 +3276,38 @@ fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or("").trim().to_string()
 }
 
+/// The last component of a working-tree path.
+fn entry_name(path: &str) -> &str {
+    path.rsplit_once('/').map(|(_, name)| name).unwrap_or(path)
+}
+
+/// The working-tree path a tab is showing, if it has one.
+fn tab_path(tab: &Tab) -> Option<&str> {
+    match &tab.kind {
+        TabKind::Diff { path, .. } | TabKind::File { path } => Some(path),
+        TabKind::Commit { .. } => None,
+    }
+}
+
+/// Whether `path` is `base` itself or lives inside it.
+fn path_is_under(path: &str, base: &str) -> bool {
+    path == base
+        || path
+            .strip_prefix(base)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Map a path that lives at or below `from` to the matching path below `to`.
+fn rebase_path(path: &str, from: &str, to: &str) -> Option<String> {
+    if path == from {
+        Some(to.to_string())
+    } else {
+        let prefix = format!("{from}/");
+        path.strip_prefix(&prefix)
+            .map(|rest| format!("{to}/{rest}"))
+    }
+}
+
 /// Filesystem watcher that only reports changes relevant to `git status`.
 struct FsWatcher {
     _watcher: RecommendedWatcher,
@@ -3122,6 +3415,193 @@ mod tests {
         let message = Confirm::QuitUnsaved(paths).message();
         assert!(message.contains("12 files have unsaved changes"));
         assert!(message.contains("… and 4 more"));
+    }
+
+    #[test]
+    fn explorer_action_glyphs_are_distinct() {
+        let glyphs: Vec<_> = [
+            ExplorerAction::ExpandAll,
+            ExplorerAction::CollapseAll,
+            ExplorerAction::CopyName,
+            ExplorerAction::Rename,
+            ExplorerAction::Delete,
+        ]
+        .iter()
+        .map(|action| action.glyph())
+        .collect();
+        assert_eq!(glyphs, vec!["⊞", "⊟", "⧉", "✎", "✕"]);
+    }
+
+    #[test]
+    fn entry_names_are_the_last_path_component() {
+        assert_eq!(entry_name("src/main.rs"), "main.rs");
+        assert_eq!(entry_name("README.md"), "README.md");
+        assert_eq!(entry_name("src"), "src");
+    }
+
+    #[test]
+    fn delete_confirmation_names_the_target() {
+        let file = Confirm::Delete {
+            path: "src/main.rs".into(),
+            is_dir: false,
+        };
+        assert!(file.message().contains("Delete src/main.rs?"));
+        let folder = Confirm::Delete {
+            path: "src".into(),
+            is_dir: true,
+        };
+        assert!(folder.message().contains("Delete the folder src?"));
+    }
+
+    #[test]
+    fn rename_rebases_tabs_below_the_renamed_path() {
+        assert_eq!(
+            rebase_path("src/main.rs", "src", "lib").as_deref(),
+            Some("lib/main.rs")
+        );
+        assert_eq!(
+            rebase_path("src/ui/diff.rs", "src", "lib").as_deref(),
+            Some("lib/ui/diff.rs")
+        );
+        assert_eq!(rebase_path("src", "src", "lib").as_deref(), Some("lib"));
+        assert_eq!(rebase_path("srcx/main.rs", "src", "lib"), None);
+        assert_eq!(rebase_path("README.md", "src", "lib"), None);
+    }
+
+    #[test]
+    fn paths_below_a_directory_are_recognised() {
+        assert!(path_is_under("src", "src"));
+        assert!(path_is_under("src/main.rs", "src"));
+        assert!(path_is_under("src/ui/diff.rs", "src"));
+        assert!(!path_is_under("srcx/main.rs", "src"));
+        assert!(!path_is_under("README.md", "src"));
+    }
+
+    fn plain_app(dir: &Path) -> App {
+        let repo = crate::git::Repo::plain(dir).expect("plain repo");
+        let config = Config {
+            watch: false,
+            ..Config::default()
+        };
+        App::new(repo, config).expect("app")
+    }
+
+    #[test]
+    fn hover_rename_moves_the_file_and_rebases_tabs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src")).expect("mkdir");
+        std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.open_file_tab("src/main.rs");
+        app.explorer.reveal("src/main.rs");
+        let index = app
+            .explorer
+            .visible
+            .iter()
+            .position(|entry| entry.path == "src/main.rs")
+            .expect("row");
+        app.run_explorer_action(index, ExplorerAction::Rename);
+
+        let prompt = app.rename.as_mut().expect("rename prompt");
+        assert_eq!(prompt.path, "src/main.rs");
+        assert_eq!(prompt.input.text(), "main.rs");
+        prompt.input.set("entry.rs");
+        app.apply_rename();
+
+        assert!(dir.path().join("src/entry.rs").is_file());
+        assert!(!dir.path().join("src/main.rs").exists());
+        assert_eq!(
+            app.active_file_tab().map(|file| file.path.as_str()),
+            Some("src/entry.rs")
+        );
+        assert_eq!(
+            app.explorer
+                .selected_entry()
+                .map(|entry| entry.path.as_str()),
+            Some("src/entry.rs")
+        );
+    }
+
+    #[test]
+    fn clicking_a_hover_action_runs_it_instead_of_opening_the_row() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        let index = app
+            .explorer
+            .visible
+            .iter()
+            .position(|entry| entry.path == "a.txt")
+            .expect("row");
+        let icon = Rect::new(38, 2, 2, 1);
+        app.hits.explorer_actions = vec![(icon, index, ExplorerAction::Rename)];
+
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 38,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        });
+
+        assert!(app.rename.is_some());
+        assert!(app.active_tab.is_none());
+    }
+
+    #[test]
+    fn expand_and_collapse_all_from_hover_actions_flip_the_subtree() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src/ui")).expect("mkdir");
+        std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").expect("file");
+        std::fs::write(dir.path().join("src/ui/diff.rs"), "fn diff() {}\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        let index = app
+            .explorer
+            .visible
+            .iter()
+            .position(|entry| entry.path == "src")
+            .expect("row");
+        assert_eq!(app.explorer.visible.len(), 1);
+
+        app.run_explorer_action(index, ExplorerAction::ExpandAll);
+        let names: Vec<_> = app
+            .explorer
+            .visible
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["src", "ui", "diff.rs", "main.rs"]);
+
+        app.run_explorer_action(index, ExplorerAction::CollapseAll);
+        let names: Vec<_> = app
+            .explorer
+            .visible
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["src"]);
+    }
+
+    #[test]
+    fn delete_is_refused_while_a_file_has_unsaved_changes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("note.md"), "note\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.open_file_tab("note.md");
+        app.file_editing = true;
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE))
+            .expect("key");
+
+        app.request_delete("note.md", false);
+        assert!(app.confirm.is_none());
+        assert!(app.toast.as_ref().is_some_and(|toast| toast.error));
+
+        app.tabs.clear();
+        app.request_delete("note.md", false);
+        assert!(matches!(app.confirm, Some(Confirm::Delete { .. })));
     }
 }
 

@@ -54,7 +54,6 @@ impl Node {
 }
 
 impl Node {
-    #[cfg(test)]
     fn collect_dirs(&self, expanded: &mut BTreeSet<String>) {
         for child in self.children.values() {
             if child.is_dir {
@@ -62,6 +61,14 @@ impl Node {
                 child.collect_dirs(expanded);
             }
         }
+    }
+
+    fn find(&self, path: &str) -> Option<&Node> {
+        let mut node = self;
+        for part in path.split('/').filter(|part| !part.is_empty()) {
+            node = node.children.get(part)?;
+        }
+        Some(node)
     }
 }
 
@@ -184,6 +191,62 @@ impl Explorer {
         self.rebuild_visible(Some(&entry.path));
     }
 
+    /// Expand a folder and every folder below it.
+    pub fn expand_all(&mut self, path: &str) {
+        let mut dirs = BTreeSet::new();
+        if let Some(node) = self.root.find(path) {
+            node.collect_dirs(&mut dirs);
+        }
+        self.expanded.insert(path.to_string());
+        self.expanded.extend(dirs);
+        self.rebuild_visible(Some(path));
+    }
+
+    /// Collapse a folder and every folder below it.
+    pub fn collapse_all(&mut self, path: &str) {
+        let prefix = format!("{path}/");
+        self.expanded
+            .retain(|expanded| expanded != path && !expanded.starts_with(&prefix));
+        self.rebuild_visible(Some(path));
+    }
+
+    /// Expand the folders above `path` and select it.
+    pub fn reveal(&mut self, path: &str) {
+        let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+        let mut prefix = String::new();
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            self.expanded.insert(prefix.clone());
+        }
+        self.rebuild_visible(None);
+        if let Some(index) = self.visible.iter().position(|entry| entry.path == path) {
+            self.selected = index;
+            self.ensure_visible();
+        }
+    }
+
+    /// Rewrite the expanded set after `from` has been renamed to `to`, so the
+    /// subtree that was open stays open under the new name.
+    pub fn rebase(&mut self, from: &str, to: &str) {
+        let prefix = format!("{from}/");
+        let next = std::mem::take(&mut self.expanded)
+            .into_iter()
+            .map(|path| {
+                if path == from {
+                    to.to_string()
+                } else if let Some(rest) = path.strip_prefix(&prefix) {
+                    format!("{to}/{rest}")
+                } else {
+                    path
+                }
+            })
+            .collect();
+        self.expanded = next;
+    }
+
     fn ensure_visible(&mut self) {
         if self.view_height == 0 {
             return;
@@ -267,6 +330,73 @@ mod tests {
         explorer.root.collect_dirs(&mut explorer.expanded);
         explorer.rebuild_visible(None);
         explorer
+    }
+
+    fn collapsed_explorer(paths: &[&str]) -> Explorer {
+        let mut root = Node::default();
+        for path in paths {
+            root.insert(path);
+        }
+        let mut explorer = Explorer {
+            root,
+            ..Explorer::default()
+        };
+        explorer.rebuild_visible(None);
+        explorer
+    }
+
+    fn labels(explorer: &Explorer) -> Vec<&str> {
+        explorer
+            .visible
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn expand_all_opens_every_folder_below_the_selection() {
+        let mut explorer = collapsed_explorer(&["src/ui/diff.rs", "src/main.rs", "README.md"]);
+        assert_eq!(labels(&explorer), vec!["src", "README.md"]);
+
+        explorer.expand_all("src");
+        assert_eq!(
+            labels(&explorer),
+            vec!["src", "ui", "diff.rs", "main.rs", "README.md"]
+        );
+    }
+
+    #[test]
+    fn reveal_expands_the_parents_and_selects_the_path() {
+        let mut explorer = collapsed_explorer(&["src/ui/diff.rs", "README.md"]);
+        explorer.reveal("src/ui/diff.rs");
+
+        assert_eq!(
+            explorer.selected_entry().map(|entry| entry.path.as_str()),
+            Some("src/ui/diff.rs")
+        );
+        assert!(labels(&explorer).contains(&"diff.rs"));
+    }
+
+    #[test]
+    fn collapse_all_closes_every_folder_below_the_selection() {
+        let mut explorer = collapsed_explorer(&["src/ui/diff.rs", "src/main.rs"]);
+        explorer.expand_all("src");
+        assert_eq!(labels(&explorer), vec!["src", "ui", "diff.rs", "main.rs"]);
+
+        explorer.collapse_all("src");
+        assert_eq!(labels(&explorer), vec!["src"]);
+        assert!(!explorer.is_expanded("src"));
+    }
+
+    #[test]
+    fn rebasing_expanded_paths_keeps_the_subtree_open() {
+        let mut explorer = collapsed_explorer(&["src/ui/diff.rs"]);
+        explorer.expand_all("src");
+        explorer.rebase("src", "lib");
+
+        assert!(!explorer.is_expanded("src"));
+        assert!(explorer.is_expanded("lib"));
+        assert!(explorer.is_expanded("lib/ui"));
     }
 
     #[test]

@@ -5,6 +5,16 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Added
+
+- Explorer rows reveal actions on hover: expand or collapse a folder's whole
+  subtree, copy the name, rename, or move files and folders to the Trash.
+  Renames keep open tabs on the new path.
+- Explorer files show an extension-specific language icon, falling back to a
+  plain file icon; `icons = "unicode"` uses a generic document glyph.
+
 ## [1.0.0] - 2026-12-12
 
 ### Added
