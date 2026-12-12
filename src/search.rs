@@ -6,7 +6,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use regex::{Regex, RegexBuilder};
 
 use crate::git::Repo;
 use crate::input::Input;
@@ -65,8 +66,11 @@ pub struct Search {
     pub include: Input,
     pub exclude: Input,
     pub show_replace: bool,
-    pub show_filters: bool,
+    pub show_include: bool,
+    pub show_exclude: bool,
     pub match_case: bool,
+    pub whole_word: bool,
+    pub regex: bool,
     pub files: Vec<SearchFile>,
     pub total: usize,
     pub truncated: bool,
@@ -93,6 +97,8 @@ pub struct Request {
     pub include: Vec<String>,
     pub exclude: Vec<String>,
     pub match_case: bool,
+    pub whole_word: bool,
+    pub regex: bool,
 }
 
 impl Request {
@@ -103,6 +109,8 @@ impl Request {
             && self.include == other.include
             && self.exclude == other.exclude
             && self.match_case == other.match_case
+            && self.whole_word == other.whole_word
+            && self.regex == other.regex
     }
 }
 
@@ -134,6 +142,8 @@ impl Search {
             include: parse_patterns(&self.include.text()),
             exclude: parse_patterns(&self.exclude.text()),
             match_case: self.match_case,
+            whole_word: self.whole_word,
+            regex: self.regex,
         }
     }
 
@@ -264,8 +274,10 @@ impl Search {
         if self.show_replace {
             fields.push(SearchField::Replace);
         }
-        if self.show_filters {
+        if self.show_include {
             fields.push(SearchField::Include);
+        }
+        if self.show_exclude {
             fields.push(SearchField::Exclude);
         }
         let current = self
@@ -307,6 +319,18 @@ pub fn find_with_cancel(repo: &Repo, request: &Request, cancel: &AtomicBool) -> 
         return Ok(results);
     }
 
+    let regex = if request.regex {
+        match RegexBuilder::new(&request.query)
+            .case_insensitive(!request.match_case)
+            .build()
+        {
+            Ok(regex) => Some(regex),
+            Err(err) => bail!("invalid regular expression: {err}"),
+        }
+    } else {
+        None
+    };
+
     let files = list_files(repo);
     let mut scanned = 0usize;
     for path in files {
@@ -330,6 +354,7 @@ pub fn find_with_cancel(repo: &Repo, request: &Request, cancel: &AtomicBool) -> 
             &mut results.total,
             &mut results.truncated,
             Some(cancel),
+            regex.as_ref(),
         );
         if matches.is_empty() {
             continue;
@@ -361,6 +386,22 @@ pub fn replace_all(repo: &Repo, request: &Request, skip: &[String]) -> ReplaceRe
         report.truncated = true;
         return report;
     }
+    let regex = if request.regex {
+        match RegexBuilder::new(&request.query)
+            .case_insensitive(!request.match_case)
+            .build()
+        {
+            Ok(regex) => Some(regex),
+            Err(err) => {
+                report
+                    .errors
+                    .push(format!("invalid regular expression: {err}"));
+                return report;
+            }
+        }
+    } else {
+        None
+    };
 
     for file in results.files {
         if skip.iter().any(|path| path == &file.path) {
@@ -375,7 +416,7 @@ pub fn replace_all(repo: &Repo, request: &Request, skip: &[String]) -> ReplaceRe
                 continue;
             }
         };
-        let (replaced, count) = replace_in_text(&text, request);
+        let (replaced, count) = replace_in_text_with_regex(&text, request, regex.as_ref());
         if replaced == text || count == 0 {
             continue;
         }
@@ -438,7 +479,15 @@ fn find_in_text(
     total: &mut usize,
     truncated: &mut bool,
 ) -> Vec<SearchMatch> {
-    find_in_text_cancellable(text, request, total, truncated, None)
+    let regex = if request.regex {
+        RegexBuilder::new(&request.query)
+            .case_insensitive(!request.match_case)
+            .build()
+            .ok()
+    } else {
+        None
+    };
+    find_in_text_cancellable(text, request, total, truncated, None, regex.as_ref())
 }
 
 fn find_in_text_cancellable(
@@ -447,11 +496,16 @@ fn find_in_text_cancellable(
     total: &mut usize,
     truncated: &mut bool,
     cancel: Option<&AtomicBool>,
+    regex: Option<&Regex>,
 ) -> Vec<SearchMatch> {
-    let query: Vec<char> = request.query.chars().collect();
-    if query.is_empty() {
+    if request.query.is_empty() {
         return Vec::new();
     }
+    if let Some(regex) = regex {
+        return find_regex_matches(text, request, total, truncated, cancel, regex);
+    }
+
+    let query: Vec<char> = request.query.chars().collect();
     let query_lower = (!request.match_case && request.query.is_ascii())
         .then(|| request.query.to_ascii_lowercase());
     let mut matches = Vec::new();
@@ -489,7 +543,9 @@ fn find_in_text_cancellable(
                 .iter()
                 .zip(&query)
                 .all(|(left, right)| chars_equal(*left, *right, request.match_case));
-            if hit {
+            let boundary_ok =
+                !request.whole_word || whole_word_ok(&chars, index, index + query.len());
+            if hit && boundary_ok {
                 if *total >= MAX_MATCHES || matches.len() >= MAX_MATCHES_PER_FILE {
                     *truncated = true;
                     return matches;
@@ -510,6 +566,62 @@ fn find_in_text_cancellable(
         }
     }
     matches
+}
+
+fn find_regex_matches(
+    text: &str,
+    request: &Request,
+    total: &mut usize,
+    truncated: &mut bool,
+    cancel: Option<&AtomicBool>,
+    regex: &Regex,
+) -> Vec<SearchMatch> {
+    let mut matches = Vec::new();
+    for (line_number, line) in text.lines().enumerate() {
+        if cancelled(cancel) {
+            return matches;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        let mut checked = 0usize;
+        for found in regex.find_iter(line) {
+            checked += 1;
+            if checked % 512 == 0 && cancelled(cancel) {
+                return matches;
+            }
+            if found.start() == found.end() {
+                continue;
+            }
+            let start = line[..found.start()].chars().count();
+            let end = line[..found.end()].chars().count();
+            if request.whole_word && !whole_word_ok(&chars, start, end) {
+                continue;
+            }
+            if *total >= MAX_MATCHES || matches.len() >= MAX_MATCHES_PER_FILE {
+                *truncated = true;
+                return matches;
+            }
+            let (text, start, end) = snippet(line, start, end);
+            matches.push(SearchMatch {
+                line: line_number,
+                column: start,
+                start,
+                end,
+                text,
+            });
+            *total += 1;
+        }
+    }
+    matches
+}
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+fn whole_word_ok(chars: &[char], start: usize, end: usize) -> bool {
+    let before = start == 0 || !chars.get(start - 1).is_some_and(|ch| is_word_char(*ch));
+    let after = end >= chars.len() || !chars.get(end).is_some_and(|ch| is_word_char(*ch));
+    before && after
 }
 
 fn cancelled(cancel: Option<&AtomicBool>) -> bool {
@@ -544,7 +656,28 @@ fn snippet(line: &str, start: usize, end: usize) -> (String, usize, usize) {
     (text, start - window_start, end - window_start)
 }
 
+#[cfg(test)]
 fn replace_in_text(text: &str, request: &Request) -> (String, usize) {
+    let regex = if request.regex {
+        RegexBuilder::new(&request.query)
+            .case_insensitive(!request.match_case)
+            .build()
+            .ok()
+    } else {
+        None
+    };
+    replace_in_text_with_regex(text, request, regex.as_ref())
+}
+
+fn replace_in_text_with_regex(
+    text: &str,
+    request: &Request,
+    regex: Option<&Regex>,
+) -> (String, usize) {
+    if let Some(regex) = regex {
+        return replace_regex_in_text(text, request, regex);
+    }
+
     let query: Vec<char> = request.query.chars().collect();
     if query.is_empty() {
         return (text.to_string(), 0);
@@ -553,14 +686,7 @@ fn replace_in_text(text: &str, request: &Request) -> (String, usize) {
     let mut replaced = 0usize;
 
     for chunk in text.split_inclusive('\n') {
-        let (body, ending) = if let Some(body) = chunk.strip_suffix("\r\n") {
-            (body, "\r\n")
-        } else if let Some(body) = chunk.strip_suffix('\n') {
-            (body, "\n")
-        } else {
-            (chunk, "")
-        };
-
+        let (body, ending) = split_line_ending(chunk);
         let chars: Vec<char> = body.chars().collect();
         let mut index = 0usize;
         let mut cursor = 0usize;
@@ -569,7 +695,9 @@ fn replace_in_text(text: &str, request: &Request) -> (String, usize) {
                 .iter()
                 .zip(&query)
                 .all(|(left, right)| chars_equal(*left, *right, request.match_case));
-            if hit {
+            let boundary_ok =
+                !request.whole_word || whole_word_ok(&chars, index, index + query.len());
+            if hit && boundary_ok {
                 out.extend(chars[cursor..index].iter());
                 out.push_str(&request.replacement);
                 index += query.len();
@@ -583,6 +711,44 @@ fn replace_in_text(text: &str, request: &Request) -> (String, usize) {
         out.push_str(ending);
     }
     (out, replaced)
+}
+
+fn replace_regex_in_text(text: &str, request: &Request, regex: &Regex) -> (String, usize) {
+    let mut out = String::with_capacity(text.len());
+    let mut replaced = 0usize;
+
+    for chunk in text.split_inclusive('\n') {
+        let (body, ending) = split_line_ending(chunk);
+        let chars: Vec<char> = body.chars().collect();
+        let mut cursor = 0usize;
+        for found in regex.find_iter(body) {
+            if found.start() == found.end() {
+                continue;
+            }
+            let start = body[..found.start()].chars().count();
+            let end = body[..found.end()].chars().count();
+            if request.whole_word && !whole_word_ok(&chars, start, end) {
+                continue;
+            }
+            out.push_str(&body[cursor..found.start()]);
+            out.push_str(&request.replacement);
+            cursor = found.end();
+            replaced += 1;
+        }
+        out.push_str(&body[cursor..]);
+        out.push_str(ending);
+    }
+    (out, replaced)
+}
+
+fn split_line_ending(chunk: &str) -> (&str, &str) {
+    if let Some(body) = chunk.strip_suffix("\r\n") {
+        (body, "\r\n")
+    } else if let Some(body) = chunk.strip_suffix('\n') {
+        (body, "\n")
+    } else {
+        (chunk, "")
+    }
 }
 
 /// Split a comma (or newline) separated glob list.
@@ -685,6 +851,8 @@ mod tests {
             include: Vec::new(),
             exclude: Vec::new(),
             match_case: false,
+            whole_word: false,
+            regex: false,
         }
     }
 
@@ -745,6 +913,57 @@ mod tests {
     }
 
     #[test]
+    fn whole_word_matches_only_complete_words() {
+        let mut total = 0;
+        let mut truncated = false;
+        let mut request = make_request("cat");
+        request.whole_word = true;
+        let matches = find_in_text("cat scatter cat", &request, &mut total, &mut truncated);
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0].column, 0);
+        assert_eq!(matches[1].column, 12);
+    }
+
+    #[test]
+    fn regex_matches_patterns_case_and_whole_words() {
+        let mut total = 0;
+        let mut truncated = false;
+        let mut request = make_request("c.t");
+        request.regex = true;
+        assert_eq!(
+            find_in_text("cat cot cut", &request, &mut total, &mut truncated).len(),
+            3
+        );
+        total = 0;
+        assert_eq!(
+            find_in_text("CAT cat", &request, &mut total, &mut truncated).len(),
+            2
+        );
+        request.match_case = true;
+        total = 0;
+        assert_eq!(
+            find_in_text("CAT cat", &request, &mut total, &mut truncated).len(),
+            1
+        );
+
+        request = make_request("c.t");
+        request.regex = true;
+        request.whole_word = true;
+        total = 0;
+        let matches = find_in_text("cat scatter cot", &request, &mut total, &mut truncated);
+        assert_eq!(matches.len(), 2);
+    }
+
+    #[test]
+    fn invalid_regex_returns_an_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = crate::git::Repo::plain(dir.path()).expect("repo");
+        let mut request = make_request("(");
+        request.regex = true;
+        assert!(find(&repo, &request).is_err());
+    }
+
+    #[test]
     fn include_and_exclude_globs_filter_paths() {
         let include = parse_patterns("src/**/*.rs, README.md");
         let exclude = parse_patterns("**/target/**");
@@ -784,6 +1003,31 @@ mod tests {
         let mut request = make_request("foo");
         request.replacement = "x".to_string();
         assert_eq!(replace_in_text("Foo fOO", &request), ("x x".to_string(), 2));
+    }
+
+    #[test]
+    fn replace_respects_whole_word() {
+        let mut request = make_request("cat");
+        request.replacement = "dog".to_string();
+        request.whole_word = true;
+        assert_eq!(
+            replace_in_text("cat scatter cat", &request),
+            ("dog scatter dog".to_string(), 2)
+        );
+    }
+
+    #[test]
+    fn replace_supports_regular_expressions() {
+        let mut request = make_request("c.t");
+        request.replacement = "X".to_string();
+        request.regex = true;
+        assert_eq!(replace_in_text("cat cot", &request), ("X X".to_string(), 2));
+
+        request.whole_word = true;
+        assert_eq!(
+            replace_in_text("cat scatter cot", &request),
+            ("X scatter X".to_string(), 2)
+        );
     }
 
     #[test]

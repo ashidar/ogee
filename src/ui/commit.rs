@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, CommitAction};
@@ -72,6 +72,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 }
 
 fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let background = if app.editing {
+        theme.input_bg_focus
+    } else {
+        theme.input_bg
+    };
     let border = if app.editing {
         theme.accent
     } else if app.hover_commit_input {
@@ -79,25 +84,40 @@ fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     } else {
         theme.panel_border
     };
-    let background = if app.editing {
-        theme.input_bg_focus
+    let content = if app.editing {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(theme.accent));
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        inner
     } else {
-        theme.input_bg
+        frame.render_widget(
+            Block::default()
+                .borders(Borders::BOTTOM)
+                .border_style(Style::default().fg(border)),
+            area,
+        );
+        Rect {
+            x: area.x,
+            y: area.y + 1,
+            width: area.width,
+            height: area.height.saturating_sub(2),
+        }
     };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border))
-        .style(Style::default().bg(background));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    if inner.width < 3 || inner.height == 0 {
+    if content.width < 3 || content.height == 0 {
         return;
     }
+    frame.render_widget(
+        Block::default().style(Style::default().bg(background)),
+        content,
+    );
 
     let inner = Rect {
-        x: inner.x + 1,
-        width: inner.width.saturating_sub(2),
-        ..inner
+        x: content.x + 1,
+        width: content.width.saturating_sub(2),
+        ..content
     };
 
     if app.message.is_empty() && !app.editing {
@@ -272,4 +292,74 @@ fn placeholder(app: &App, width: usize) -> String {
         .flatten()
         .find(|text| UnicodeWidthStr::width(text.as_str()) <= width)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn app_for(dir: &std::path::Path) -> App {
+        let repo = crate::git::Repo::plain(dir).expect("plain repo");
+        let config = Config {
+            watch: false,
+            ..Config::default()
+        };
+        App::new(repo, config).expect("app")
+    }
+
+    #[test]
+    fn editing_shows_a_blue_border_without_moving_the_content() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = app_for(dir.path());
+        let theme = app.theme.clone();
+
+        let mut terminal = Terminal::new(TestBackend::new(40, 4)).expect("terminal");
+        app.editing = true;
+        terminal
+            .draw(|frame| {
+                let area = Rect::new(0, 0, 40, 4);
+                frame.render_widget(
+                    Block::default().style(Style::default().bg(theme.sidebar_bg)),
+                    area,
+                );
+                render(frame, area, &mut app);
+            })
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        for (x, y) in [(0, 0), (39, 0), (0, 1), (39, 1), (0, 2), (39, 2)] {
+            assert_eq!(
+                buffer[Position::new(x, y)].fg,
+                theme.accent,
+                "editing border cell ({x}, {y})"
+            );
+            assert_eq!(
+                buffer[Position::new(x, y)].bg,
+                theme.sidebar_bg,
+                "border background ({x}, {y})"
+            );
+        }
+        assert_eq!(buffer[Position::new(1, 1)].bg, theme.input_bg_focus);
+
+        app.editing = false;
+        terminal
+            .draw(|frame| {
+                let area = Rect::new(0, 0, 40, 4);
+                frame.render_widget(
+                    Block::default().style(Style::default().bg(theme.sidebar_bg)),
+                    area,
+                );
+                render(frame, area, &mut app);
+            })
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        // The content row is still at y=1; the idle field simply has no top or
+        // side border.
+        assert_eq!(buffer[Position::new(0, 0)].bg, theme.sidebar_bg);
+        assert_eq!(buffer[Position::new(1, 1)].bg, theme.input_bg);
+        assert_eq!(buffer[Position::new(20, 2)].fg, theme.panel_border);
+        assert_ne!(buffer[Position::new(0, 0)].fg, theme.accent);
+    }
 }

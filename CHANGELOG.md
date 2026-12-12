@@ -9,12 +9,21 @@ user-facing changes in the Git history.
 
 ### Added
 
-- A **Search** activity that finds literal text across the working tree,
-  groups matches by file and opens a match at its line. It supports
-  case-sensitive matching, comma-separated include/exclude globs and
-  replacing every match, with unsaved editor tabs skipped.
+- A **Search** activity that finds text across the working tree, groups
+  matches by file and opens a match at its line. It supports case-sensitive
+  matching, whole-word matching, regular expressions, comma-separated
+  include/exclude globs and replacing every match, with unsaved editor tabs
+  skipped. The search box grows with wrapped query text up to ten lines, and
+  Match Case, Match Whole Word, Use Regular Expression, Replace and the file
+  filters are revealed from a `☰` menu inside the search box.
 - `Ctrl+Shift+E`, `Ctrl+Shift+F` and `Ctrl+Shift+G` switch between the
   Explorer, Search and Source Control activities from the keyboard.
+
+### Changed
+
+- The commit message and search inputs stay compact as simple gray fields while
+  unfocused and reveal a blue border when focused, without moving their
+  contents.
 
 ## [1.1.0] - 2026-12-13
 

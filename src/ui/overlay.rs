@@ -76,7 +76,7 @@ mouse
   click ✓ / ▾        commit / commit options (Commit, Amend)
   click ⟳ / ? / ☰    refresh / help / section menu
   click ☰            show / hide Repositories, Changes, Graph
-  click ☰ (search)   show / hide files to include / exclude
+  click ☰ (search)   open the search menu (match options / Replace / filters)
   click activity     switch Explorer / Source Control / Search
   click a search row expand a file group / open a match
   click a folder     expand / collapse it

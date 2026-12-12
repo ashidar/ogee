@@ -148,9 +148,7 @@ pub enum Activity {
 /// Clickable buttons in the Search sidebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchButton {
-    ToggleReplace,
-    ToggleFilters,
-    MatchCase,
+    Menu,
     ReplaceAll,
 }
 
@@ -385,9 +383,8 @@ pub struct HitAreas {
     pub search_replace: Rect,
     pub search_include: Rect,
     pub search_exclude: Rect,
-    pub search_toggle_replace: Rect,
-    pub search_toggle_filters: Rect,
-    pub search_match_case: Rect,
+    pub search_menu_button: Rect,
+    pub search_menu_items: Vec<(Rect, usize)>,
     pub search_replace_all: Rect,
     pub search_rows: Vec<(Rect, usize)>,
     pub tabs: Vec<(Rect, usize)>,
@@ -437,6 +434,9 @@ pub struct App {
     pub explorer: Explorer,
     pub search: Search,
     pub search_pending: bool,
+    pub search_menu_open: bool,
+    pub search_menu_cursor: usize,
+    pub hover_search_menu: Option<usize>,
     search_job: Option<SearchJob>,
     search_last_edit: Instant,
     pub tabs: Vec<Tab>,
@@ -548,6 +548,9 @@ impl App {
             explorer,
             search: Search::default(),
             search_pending: false,
+            search_menu_open: false,
+            search_menu_cursor: 0,
+            hover_search_menu: None,
             search_job: None,
             search_last_edit: Instant::now(),
             tabs: Vec::new(),
@@ -1245,6 +1248,7 @@ impl App {
         self.file_editing = false;
         self.menu_open = false;
         self.commit_options_open = false;
+        self.search_menu_open = false;
         self.overlay = None;
         self.search.field = if activity == Activity::Search {
             if self.search.query.is_empty() {
@@ -1259,6 +1263,7 @@ impl App {
         };
         self.hover_search_row = None;
         self.hover_search_button = None;
+        self.hover_search_menu = None;
     }
 
     pub fn active_file_tab(&self) -> Option<&FileTab> {
@@ -1621,10 +1626,78 @@ impl App {
         }
     }
 
-    fn toggle_search_filters(&mut self) {
-        self.search.show_filters = !self.search.show_filters;
+    fn toggle_search_menu(&mut self) {
+        self.search_menu_open = !self.search_menu_open;
+        self.search_menu_cursor = 0;
         self.focus = Focus::Changes;
-        if !self.search.show_filters
+        if self.search_menu_open {
+            self.search.field = None;
+            self.editing = false;
+            self.file_editing = false;
+        }
+    }
+
+    fn activate_search_menu_item(&mut self, index: usize) {
+        self.focus = Focus::Changes;
+        self.editing = false;
+        self.file_editing = false;
+        match index {
+            0 => {
+                self.search.match_case = !self.search.match_case;
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
+            1 => {
+                self.search.whole_word = !self.search.whole_word;
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
+            2 => {
+                self.search.regex = !self.search.regex;
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
+            3 => {
+                self.search_menu_open = false;
+                self.search.show_replace = !self.search.show_replace;
+                if self.search.show_replace {
+                    self.search.field = Some(SearchField::Replace);
+                } else {
+                    self.search.field = None;
+                }
+            }
+            4 => {
+                self.search_menu_open = false;
+                self.search.show_include = !self.search.show_include;
+                if self.search.show_include {
+                    self.search.field = Some(SearchField::Include);
+                } else {
+                    self.search.field = None;
+                }
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
+            5 => {
+                self.search_menu_open = false;
+                self.search.show_exclude = !self.search.show_exclude;
+                if self.search.show_exclude {
+                    self.search.field = Some(SearchField::Exclude);
+                } else {
+                    self.search.field = None;
+                }
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_search_filters(&mut self) {
+        let show = !(self.search.show_include && self.search.show_exclude);
+        self.search.show_include = show;
+        self.search.show_exclude = show;
+        self.focus = Focus::Changes;
+        if !show
             && matches!(
                 self.search.field,
                 Some(SearchField::Include | SearchField::Exclude)
@@ -1632,6 +1705,8 @@ impl App {
         {
             self.search.field = Some(SearchField::Query);
         }
+        self.search_pending = true;
+        self.search_last_edit = Instant::now();
     }
 
     fn handle_search_key(&mut self, key: KeyEvent) {
@@ -1914,6 +1989,7 @@ impl App {
         self.hover_explorer = None;
         self.hover_search_row = None;
         self.hover_search_button = None;
+        self.hover_search_menu = None;
         self.hover_tab = None;
         self.hover_tab_close = None;
         self.hover_line_action = None;
@@ -2023,6 +2099,25 @@ impl App {
                 }
                 KeyCode::PageDown => self.overlay_offset = self.overlay_offset.saturating_add(10),
                 KeyCode::PageUp => self.overlay_offset = self.overlay_offset.saturating_sub(10),
+                _ => {}
+            }
+            return Ok(());
+        }
+
+        if self.activity == Activity::Search && self.search_menu_open {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('m') => {
+                    self.search_menu_open = false;
+                }
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.search_menu_cursor = (self.search_menu_cursor + 1) % 6;
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.search_menu_cursor = (self.search_menu_cursor + 5) % 6;
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    self.activate_search_menu_item(self.search_menu_cursor);
+                }
                 _ => {}
             }
             return Ok(());
@@ -3135,17 +3230,19 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
-        self.hover_search_button = if self.hits.search_toggle_replace.contains(position) {
-            Some(SearchButton::ToggleReplace)
-        } else if self.hits.search_toggle_filters.contains(position) {
-            Some(SearchButton::ToggleFilters)
-        } else if self.hits.search_match_case.contains(position) {
-            Some(SearchButton::MatchCase)
+        self.hover_search_button = if self.hits.search_menu_button.contains(position) {
+            Some(SearchButton::Menu)
         } else if self.hits.search_replace_all.contains(position) {
             Some(SearchButton::ReplaceAll)
         } else {
             None
         };
+        self.hover_search_menu = self
+            .hits
+            .search_menu_items
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
         self.hover_explorer = self
             .hits
             .explorer_rows
@@ -3349,6 +3446,28 @@ impl App {
         }
 
         if self.activity == Activity::Search {
+            if self.search_menu_open {
+                if let Some((_, index)) = self
+                    .hits
+                    .search_menu_items
+                    .iter()
+                    .find(|(rect, _)| rect.contains(position))
+                {
+                    self.search_menu_cursor = *index;
+                    self.activate_search_menu_item(*index);
+                    return;
+                }
+                if self.hits.search_menu_button.contains(position) {
+                    self.search_menu_open = false;
+                    return;
+                }
+                self.search_menu_open = false;
+                return;
+            }
+            if self.hits.search_menu_button.contains(position) {
+                self.toggle_search_menu();
+                return;
+            }
             if let Some((_, index)) = self
                 .hits
                 .search_rows
@@ -3362,20 +3481,6 @@ impl App {
                 self.search.selected = *index;
                 self.search.ensure_visible();
                 self.activate_search_row();
-                return;
-            }
-            if self.hits.search_toggle_replace.contains(position) {
-                self.toggle_search_replace();
-                return;
-            }
-            if self.hits.search_toggle_filters.contains(position) {
-                self.toggle_search_filters();
-                return;
-            }
-            if self.hits.search_match_case.contains(position) {
-                self.search.match_case = !self.search.match_case;
-                self.search_pending = true;
-                self.search_last_edit = Instant::now();
                 return;
             }
             if self.hits.search_replace_all.contains(position) {
@@ -3693,6 +3798,7 @@ impl App {
         self.hover_explorer = None;
         self.hover_search_row = None;
         self.hover_search_button = None;
+        self.hover_search_menu = None;
         self.hover_tab = None;
         self.hover_tab_close = None;
         self.hover_line_action = None;
@@ -4237,28 +4343,59 @@ mod tests {
     }
 
     #[test]
-    fn clicking_the_burger_toggles_the_file_filters() {
+    fn the_burger_menu_toggles_options_and_reveals_fields() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
         let mut app = plain_app(dir.path());
         app.set_activity(Activity::Search);
-        app.hits.search_toggle_filters = Rect::new(10, 0, 3, 1);
+        app.hits.search_menu_button = Rect::new(10, 0, 3, 1);
 
-        app.on_mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: 11,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
-        assert!(app.search.show_filters);
+        let click = |app: &mut App, column: u16, row: u16| {
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
 
-        app.on_mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: 11,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
-        assert!(!app.search.show_filters);
+        let items = || {
+            (0..6)
+                .map(|index| (Rect::new(10, 1 + index as u16, 20, 1), index as usize))
+                .collect::<Vec<_>>()
+        };
+
+        click(&mut app, 11, 0);
+        assert!(app.search_menu_open);
+
+        app.hits.search_menu_items = items();
+        click(&mut app, 11, 5);
+        assert!(!app.search_menu_open);
+        assert!(app.search.show_include);
+        assert!(!app.search.show_exclude);
+        assert_eq!(app.search.field, Some(SearchField::Include));
+
+        click(&mut app, 11, 0);
+        app.hits.search_menu_items = items();
+        click(&mut app, 11, 6);
+        assert!(app.search.show_exclude);
+        assert_eq!(app.search.field, Some(SearchField::Exclude));
+
+        click(&mut app, 11, 0);
+        app.hits.search_menu_items = items();
+        click(&mut app, 11, 4);
+        assert!(app.search.show_replace);
+        assert_eq!(app.search.field, Some(SearchField::Replace));
+
+        click(&mut app, 11, 0);
+        app.hits.search_menu_items = items();
+        click(&mut app, 11, 1);
+        assert!(app.search_menu_open);
+        assert!(app.search.match_case);
+        click(&mut app, 11, 2);
+        assert!(app.search.whole_word);
+        click(&mut app, 11, 3);
+        assert!(app.search.regex);
     }
 
     #[test]

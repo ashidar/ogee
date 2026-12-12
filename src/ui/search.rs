@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, Focus, SearchButton};
@@ -16,22 +16,29 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
     app.list_view_height = 0;
     app.hits.search_rows.clear();
+    app.hits.search_menu_items.clear();
+    app.hits.search_query = Rect::default();
+    app.hits.search_replace = Rect::default();
+    app.hits.search_include = Rect::default();
+    app.hits.search_exclude = Rect::default();
+    app.hits.search_menu_button = Rect::default();
+    app.hits.search_replace_all = Rect::default();
     if area.width == 0 || area.height == 0 {
         return;
     }
 
     let show_replace = app.search.show_replace;
-    let show_filters = app.search.show_filters;
-    let mut constraints = vec![
-        Constraint::Length(1), // header
-        Constraint::Length(3), // query
-        Constraint::Length(1), // filter toolbar
-    ];
+    let show_include = app.search.show_include;
+    let show_exclude = app.search.show_exclude;
+    let query_height = query_field_height(area.width, &app.search.query);
+    let mut constraints = vec![Constraint::Length(query_height)]; // query
     if show_replace {
         constraints.push(Constraint::Length(3)); // replacement
     }
-    if show_filters {
+    if show_include {
         constraints.push(Constraint::Length(3)); // include
+    }
+    if show_exclude {
         constraints.push(Constraint::Length(3)); // exclude
     }
     if show_replace {
@@ -42,28 +49,14 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let rows = Layout::vertical(constraints).split(area);
 
     let mut row = 0usize;
-    draw_header(frame, rows[row], &theme, app);
-    row += 1;
-
     draw_query_row(frame, rows[row], &theme, app);
     row += 1;
 
-    draw_filters_toolbar(frame, rows[row], &theme, app);
-    row += 1;
-
-    let indent = field_indent(area.width);
-    let field_area = |rect: Rect| Rect {
-        x: rect.x + indent,
-        width: rect.width.saturating_sub(indent),
-        ..rect
-    };
-
     if show_replace {
-        let field = field_area(rows[row]);
-        app.hits.search_replace = field;
+        app.hits.search_replace = rows[row];
         let cursor = draw_boxed_field(
             frame,
-            field,
+            rows[row],
             &theme,
             &app.search.replace,
             "Replace",
@@ -74,12 +67,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         row += 1;
     }
 
-    if show_filters {
-        let field = field_area(rows[row]);
-        app.hits.search_include = field;
+    if show_include {
+        app.hits.search_include = rows[row];
         let cursor = draw_boxed_field(
             frame,
-            field,
+            rows[row],
             &theme,
             &app.search.include,
             "files to include",
@@ -88,12 +80,13 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         );
         show_cursor(frame, cursor, app);
         row += 1;
+    }
 
-        let field = field_area(rows[row]);
-        app.hits.search_exclude = field;
+    if show_exclude {
+        app.hits.search_exclude = rows[row];
         let cursor = draw_boxed_field(
             frame,
-            field,
+            rows[row],
             &theme,
             &app.search.exclude,
             "files to exclude",
@@ -105,7 +98,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 
     if show_replace {
-        draw_replace_button(frame, field_area(rows[row]), &theme, app);
+        draw_replace_button(frame, rows[row], &theme, app);
         row += 1;
     }
 
@@ -115,29 +108,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.search.view_height = rows[row].height as usize;
     app.search.ensure_visible();
     draw_results(frame, rows[row], &theme, app);
-}
-
-fn draw_header(frame: &mut Frame, area: Rect, theme: &Theme, app: &App) {
-    let mut spans = vec![
-        Span::raw(" "),
-        Span::styled(
-            "SEARCH",
-            Style::default().fg(theme.dim).add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if app.search.total > 0 && !app.search.searching {
-        right_align(
-            &mut spans,
-            area.width as usize,
-            format!("{} ", app.search.total),
-            Style::default().fg(theme.dim),
-        );
-    }
-    pad_spans(&mut spans, area.width as usize, Style::default());
-    frame.render_widget(
-        Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.sidebar_bg)),
-        area,
-    );
+    draw_search_menu(frame, area, &theme, app);
 }
 
 fn draw_query_row(frame: &mut Frame, area: Rect, theme: &Theme, app: &mut App) {
@@ -151,106 +122,131 @@ fn draw_query_row(frame: &mut Frame, area: Rect, theme: &Theme, app: &mut App) {
         theme.input_bg
     };
 
-    // VS Code puts the replace chevron to the left of the search box.
-    let chevron_width = field_indent(area.width);
-    let chevron = Rect {
-        x: area.x,
-        y: area.y + area.height.saturating_sub(1) / 2,
-        width: chevron_width,
-        height: 1,
-    };
-    if chevron_width > 0 {
-        app.hits.search_toggle_replace = chevron;
-        draw_toggle(
-            frame,
-            chevron,
-            if app.search.show_replace {
-                "▾"
-            } else {
-                "▸"
-            },
-            false,
-            app.hover_search_button == Some(SearchButton::ToggleReplace),
-            theme.sidebar_bg,
-            theme,
-        );
+    let content = draw_field_frame(frame, area, theme, active);
+    if content.height == 0 || content.width == 0 {
+        return;
     }
-
-    let box_area = Rect {
-        x: area.x + chevron_width,
-        width: area.width.saturating_sub(chevron_width),
-        ..area
+    let show_menu = content.width >= 8;
+    let right_reserved = if show_menu { 3 } else { 0 };
+    let text_area = Rect {
+        x: content.x + 1,
+        width: content.width.saturating_sub(2 + right_reserved),
+        ..content
     };
-    let inner = boxed_inner(box_area);
-    let toggle_width = if inner.width >= 8 { 2 } else { 0 };
-    let right_reserved = if toggle_width > 0 {
-        toggle_width + 1
-    } else {
-        0
-    };
-    app.hits.search_query = box_area;
-    let cursor = draw_boxed_field(
-        frame,
-        box_area,
-        theme,
-        &app.search.query,
-        "Search",
-        active,
-        right_reserved,
-    );
+    app.hits.search_query = area;
+    let cursor = draw_multiline_text(frame, text_area, theme, &app.search.query, "Search", active);
     show_cursor(frame, cursor, app);
 
-    if toggle_width > 0 && inner.width > 0 {
-        let case = Rect {
-            x: inner.x + inner.width - 1 - toggle_width,
-            y: inner.y,
-            width: toggle_width,
+    if show_menu {
+        let burger = Rect {
+            x: content.x + content.width - 1 - 2,
+            y: content.y,
+            width: 2,
             height: 1,
         };
-        app.hits.search_match_case = case;
+        app.hits.search_menu_button = burger;
+        let menu_active = app.search.match_case
+            || app.search.whole_word
+            || app.search.regex
+            || app.search.show_replace
+            || app.search.show_include
+            || app.search.show_exclude
+            || !app.search.include.is_empty()
+            || !app.search.exclude.is_empty();
         draw_toggle(
             frame,
-            case,
-            "Aa",
-            app.search.match_case,
-            app.hover_search_button == Some(SearchButton::MatchCase),
+            burger,
+            "☰",
+            menu_active,
+            app.hover_search_button == Some(SearchButton::Menu),
             background,
             theme,
         );
     }
 }
 
-fn draw_filters_toolbar(frame: &mut Frame, area: Rect, theme: &Theme, app: &mut App) {
-    if area.width == 0 || area.height == 0 {
+fn draw_search_menu(frame: &mut Frame, area: Rect, theme: &Theme, app: &mut App) {
+    if !app.search_menu_open {
         return;
     }
-    frame.render_widget(
-        Block::default().style(Style::default().bg(theme.sidebar_bg)),
-        area,
-    );
-    let button_width = 3u16.min(area.width);
-    let button = Rect {
-        x: area.x + area.width - button_width,
-        y: area.y,
-        width: button_width,
-        height: 1,
+    let width = 28u16.min(area.width.saturating_sub(2));
+    if width < 12 || area.height < 8 {
+        return;
+    }
+    let height = 8u16;
+    let anchor = app.hits.search_menu_button;
+    let field = app.hits.search_query;
+    let x = (anchor.x + anchor.width).saturating_sub(width).max(area.x);
+    let mut y = field.y + field.height;
+    if y + height > area.y + area.height {
+        y = field.y.saturating_sub(height);
+    }
+    let y = y.clamp(area.y, (area.y + area.height).saturating_sub(height));
+    let popup = Rect {
+        x,
+        y,
+        width,
+        height,
     };
-    app.hits.search_toggle_filters = button;
-    let active =
-        app.search.show_filters || !app.search.include.is_empty() || !app.search.exclude.is_empty();
-    let hovered = app.hover_search_button == Some(SearchButton::ToggleFilters);
-    let background = if hovered {
-        theme.hover
-    } else {
-        theme.sidebar_bg
-    };
-    let foreground = if active { theme.accent } else { theme.dim };
-    frame.render_widget(
-        Paragraph::new("☰")
-            .alignment(ratatui::layout::Alignment::Center)
-            .style(Style::default().fg(foreground).bg(background)),
-        button,
-    );
+
+    frame.render_widget(Clear, popup);
+    let block = Block::bordered()
+        .border_style(Style::default().fg(theme.accent))
+        .style(Style::default().bg(theme.editor_bg));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+
+    let labels = [
+        "Match Case",
+        "Match Whole Word",
+        "Use Regular Expression",
+        "Replace",
+        "files to include",
+        "files to exclude",
+    ];
+    let visible = [
+        app.search.match_case,
+        app.search.whole_word,
+        app.search.regex,
+        app.search.show_replace,
+        app.search.show_include,
+        app.search.show_exclude,
+    ];
+    for (index, label) in labels.iter().enumerate() {
+        let row = Rect {
+            x: inner.x,
+            y: inner.y + index as u16,
+            width: inner.width,
+            height: 1,
+        };
+        let selected = index == app.search_menu_cursor;
+        let mark = if visible[index] { "✓" } else { " " };
+        let mark_style = if selected {
+            Style::default().fg(theme.selection_text)
+        } else {
+            Style::default().fg(theme.accent)
+        };
+        let label_style = if selected {
+            Style::default().fg(theme.selection_text)
+        } else {
+            Style::default().fg(theme.text)
+        };
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(mark, mark_style),
+            Span::raw(" "),
+            Span::styled(*label, label_style),
+        ];
+        pad_spans(&mut spans, inner.width as usize, Style::default());
+        let mut line = Line::from(spans);
+        if selected {
+            line = line.style(Style::default().bg(theme.selection));
+        } else if app.hover_search_menu == Some(index) {
+            line = line.style(Style::default().bg(theme.hover));
+        }
+        frame.render_widget(Paragraph::new(line), row);
+        app.hits.search_menu_items.push((row, index));
+    }
 }
 
 fn draw_toggle(
@@ -282,20 +278,73 @@ fn draw_toggle(
     );
 }
 
-/// The search box is indented to leave room for the replace chevron. The
-/// replace and filter fields line up with it.
-fn field_indent(width: u16) -> u16 {
-    if width >= 8 { 2 } else { 0 }
+fn content_offset(area: Rect) -> u16 {
+    u16::from(area.height >= 2)
 }
 
-fn boxed_inner(area: Rect) -> Rect {
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .inner(area)
+/// Height of the query box: one row per wrapped line, plus the top and bottom
+/// rows. Capped at ten rows like the commit message field.
+fn query_field_height(width: u16, input: &crate::input::Input) -> u16 {
+    let inner_width = width.saturating_sub(2).max(1);
+    let show_menu = inner_width >= 8;
+    let right_reserved = if show_menu { 3 } else { 0 };
+    let text_width = inner_width.saturating_sub(2 + right_reserved).max(1);
+    let rows = input.layout(text_width as usize).0.len().clamp(1, 10);
+    rows as u16 + 2
 }
 
-/// Draw a rounded, bordered single-line input like the Source Control commit
-/// message box.
+/// Draw the frame and background of a field and return its content rect. The
+/// content row starts at the same offset whether or not the field is focused,
+/// so selecting a field only reveals its border instead of moving the text.
+fn draw_field_frame(frame: &mut Frame, area: Rect, theme: &Theme, active: bool) -> Rect {
+    let background = if active {
+        theme.input_bg_focus
+    } else {
+        theme.input_bg
+    };
+    let content = if active && area.height >= 3 {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(theme.accent));
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        inner
+    } else {
+        if area.height >= 3 {
+            frame.render_widget(
+                Block::default()
+                    .borders(Borders::BOTTOM)
+                    .border_style(Style::default().fg(theme.panel_border)),
+                area,
+            );
+        }
+        if area.height >= 3 {
+            Rect {
+                x: area.x + 1,
+                y: area.y + 1,
+                width: area.width.saturating_sub(2),
+                height: area.height - 2,
+            }
+        } else {
+            Rect {
+                x: area.x,
+                y: area.y + content_offset(area),
+                width: area.width,
+                height: 1,
+            }
+        }
+    };
+    if content.height > 0 && content.width > 0 {
+        frame.render_widget(
+            Block::default().style(Style::default().bg(background)),
+            content,
+        );
+    }
+    content
+}
+
+/// Draw a single-line input.
 fn draw_boxed_field(
     frame: &mut Frame,
     area: Rect,
@@ -305,34 +354,85 @@ fn draw_boxed_field(
     active: bool,
     right_reserved: u16,
 ) -> Option<Position> {
-    if area.height < 3 || area.width < 4 {
+    if area.height < 2 || area.width < 2 {
         return draw_field(frame, area, theme, input, placeholder, active, false);
+    }
+    let content = draw_field_frame(frame, area, theme, active);
+    if content.height == 0 || content.width == 0 {
+        return None;
+    }
+    let text_area = Rect {
+        x: content.x + 1,
+        width: content.width.saturating_sub(2 + right_reserved),
+        ..content
+    };
+    draw_field_text(frame, text_area, theme, input, placeholder, active)
+}
+
+/// Draw wrapped query text inside `area`, scrolling to keep the cursor
+/// visible when the query is longer than the field.
+fn draw_multiline_text(
+    frame: &mut Frame,
+    area: Rect,
+    theme: &Theme,
+    input: &crate::input::Input,
+    placeholder: &str,
+    active: bool,
+) -> Option<Position> {
+    if area.width == 0 || area.height == 0 {
+        return None;
     }
     let background = if active {
         theme.input_bg_focus
     } else {
         theme.input_bg
     };
-    let border = if active {
-        theme.accent
-    } else {
-        theme.panel_border
-    };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border))
-        .style(Style::default().bg(background));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    if inner.height == 0 || inner.width == 0 {
-        return None;
+    let width = area.width as usize;
+
+    if input.is_empty() {
+        let mut spans = vec![Span::styled(
+            placeholder.to_string(),
+            Style::default()
+                .fg(theme.dim)
+                .add_modifier(Modifier::ITALIC),
+        )];
+        pad_spans(&mut spans, width, Style::default());
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)).style(Style::default().bg(background)),
+            Rect { height: 1, ..area },
+        );
+        return active.then_some(Position::new(area.x, area.y));
     }
-    let text_area = Rect {
-        x: inner.x + 1,
-        width: inner.width.saturating_sub(2 + right_reserved),
-        ..inner
+
+    let (lines, (cursor_row, cursor_column)) = input.layout(width);
+    let visible = area.height as usize;
+    let offset = if cursor_row >= visible {
+        cursor_row + 1 - visible
+    } else {
+        0
     };
-    draw_field_text(frame, text_area, theme, input, placeholder, active)
+    let offset = offset.min(lines.len().saturating_sub(visible));
+    let rendered: Vec<Line> = lines
+        .iter()
+        .skip(offset)
+        .take(visible)
+        .map(|line| {
+            Line::from(Span::styled(
+                line.iter().collect::<String>(),
+                Style::default().fg(theme.text),
+            ))
+        })
+        .collect();
+    frame.render_widget(
+        Paragraph::new(rendered).style(Style::default().bg(background)),
+        area,
+    );
+
+    active.then(|| {
+        let row = cursor_row.saturating_sub(offset);
+        let column = cursor_column.min(width.saturating_sub(1));
+        Position::new(area.x + column as u16, area.y + row as u16)
+    })
 }
 
 /// Draw the text and cursor of a single-line field inside `area`.
@@ -843,14 +943,12 @@ mod tests {
             .expect("draw");
 
         let text = screen_text(&terminal, area);
-        assert!(text.contains("SEARCH"));
+        assert!(text.contains('☰'));
         assert!(text.contains("needle"));
         assert!(text.contains("src/main.rs"));
-        assert!(text.contains('╭'));
         assert!(!app.hits.search_rows.is_empty());
-        assert!(app.hits.search_toggle_replace.x < app.hits.search_query.x);
-        assert!(app.hits.search_toggle_filters.y > app.hits.search_query.y);
-        assert_eq!(app.hits.search_toggle_filters.right(), area.right());
+        assert!(app.hits.search_menu_button.y > app.hits.search_query.y);
+        assert_eq!(app.hits.search_menu_button.right(), area.right() - 2);
     }
 
     #[test]
@@ -872,13 +970,96 @@ mod tests {
             .expect("draw");
 
         let text = screen_text(&terminal, Rect::new(0, 0, 80, 24));
-        assert!(text.contains("SEARCH"));
+        assert!(text.contains('☰'));
         assert!(text.contains("a.txt"));
         assert_ne!(app.hits.activity_search.width, 0);
     }
 
     #[test]
-    fn filters_are_hidden_until_the_burger_is_pressed() {
+    fn focused_field_gets_a_blue_border_on_all_sides() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "needle\n").expect("file");
+        let mut app = app_for(dir.path());
+        app.activity = Activity::Search;
+        app.search.field = Some(SearchField::Query);
+        app.search.query.set("needle");
+
+        let area = Rect::new(0, 0, 44, 14);
+        let theme = app.theme.clone();
+        let mut terminal = Terminal::new(TestBackend::new(44, 14)).expect("terminal");
+        terminal
+            .draw(|frame| {
+                frame.render_widget(
+                    Block::default().style(Style::default().bg(theme.sidebar_bg)),
+                    area,
+                );
+                render(frame, area, &mut app);
+            })
+            .expect("draw");
+
+        let buffer = terminal.backend().buffer();
+        for (x, y) in [(0, 0), (43, 0), (0, 1), (43, 1), (0, 2), (43, 2)] {
+            assert_eq!(
+                buffer[Position::new(x, y)].fg,
+                theme.accent,
+                "focused border cell ({x}, {y})"
+            );
+            assert_eq!(
+                buffer[Position::new(x, y)].bg,
+                theme.sidebar_bg,
+                "border background ({x}, {y})"
+            );
+        }
+        assert_eq!(buffer[Position::new(1, 1)].bg, theme.input_bg_focus);
+
+        app.search.field = None;
+        terminal
+            .draw(|frame| {
+                frame.render_widget(
+                    Block::default().style(Style::default().bg(theme.sidebar_bg)),
+                    area,
+                );
+                render(frame, area, &mut app);
+            })
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        // The content row stays at the same y position; only the border
+        // appears or disappears.
+        assert_eq!(buffer[Position::new(0, 0)].bg, theme.sidebar_bg);
+        assert_eq!(buffer[Position::new(0, 1)].bg, theme.sidebar_bg);
+        assert_eq!(buffer[Position::new(1, 1)].bg, theme.input_bg);
+        assert_eq!(buffer[Position::new(0, 2)].fg, theme.panel_border);
+        assert_ne!(buffer[Position::new(0, 0)].fg, theme.accent);
+    }
+
+    #[test]
+    fn the_query_box_grows_with_wrapped_text() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = app_for(dir.path());
+        app.activity = Activity::Search;
+        app.search.field = Some(SearchField::Query);
+
+        let area = Rect::new(0, 0, 44, 20);
+        let mut terminal = Terminal::new(TestBackend::new(44, 20)).expect("terminal");
+        app.search.query.set("short");
+        terminal
+            .draw(|frame| render(frame, area, &mut app))
+            .expect("draw");
+        let short_height = app.hits.search_query.height;
+
+        app.search.query.set(&"word ".repeat(40));
+        terminal
+            .draw(|frame| render(frame, area, &mut app))
+            .expect("draw");
+        let tall_height = app.hits.search_query.height;
+
+        assert!(tall_height > short_height);
+        assert!(tall_height <= 12);
+    }
+
+    #[test]
+    fn the_menu_reveals_optional_fields_one_at_a_time() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
         let mut app = app_for(dir.path());
@@ -890,19 +1071,45 @@ mod tests {
             .draw(|frame| render(frame, area, &mut app))
             .expect("draw");
         assert_eq!(app.hits.search_include.width, 0);
-        assert_ne!(app.hits.search_toggle_filters.width, 0);
+        assert_eq!(app.hits.search_exclude.width, 0);
+        assert_ne!(app.hits.search_menu_button.width, 0);
         let text = screen_text(&terminal, area);
         assert!(text.contains('☰'));
         assert!(!text.contains("files to include"));
 
-        app.search.show_filters = true;
+        app.search_menu_open = true;
+        terminal
+            .draw(|frame| render(frame, area, &mut app))
+            .expect("draw");
+        assert_eq!(app.hits.search_menu_items.len(), 6);
+        let text = screen_text(&terminal, area);
+        assert!(text.contains("Match Case"));
+        assert!(text.contains("Match Whole Word"));
+        assert!(text.contains("Use Regular Expression"));
+        assert!(text.contains("Replace"));
+        assert!(text.contains("files to include"));
+        assert!(text.contains("files to exclude"));
+
+        app.search_menu_open = false;
+        app.search.show_include = true;
         terminal
             .draw(|frame| render(frame, area, &mut app))
             .expect("draw");
         assert_ne!(app.hits.search_include.width, 0);
-        assert_ne!(app.hits.search_exclude.width, 0);
+        assert_eq!(app.hits.search_exclude.width, 0);
         let text = screen_text(&terminal, area);
         assert!(text.contains("files to include"));
+        assert!(!text.contains("files to exclude"));
+
+        app.search.show_include = false;
+        app.search.show_exclude = true;
+        terminal
+            .draw(|frame| render(frame, area, &mut app))
+            .expect("draw");
+        assert_eq!(app.hits.search_include.width, 0);
+        assert_ne!(app.hits.search_exclude.width, 0);
+        let text = screen_text(&terminal, area);
+        assert!(!text.contains("files to include"));
         assert!(text.contains("files to exclude"));
     }
 

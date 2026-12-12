@@ -187,14 +187,19 @@ with the query highlighted. Results update as you type after a short pause;
 `Enter` runs the search immediately and moves the focus to the results. Open a
 match with `Enter` or a click to jump to that file and line in the editor.
 
-The search box uses the same rounded border as the Source Control commit
-message. The chevron to its left shows or hides the replacement field
-(`Ctrl+H`), and `Aa` inside the box switches between case-insensitive and
-case-sensitive matching. The `☰` button just below the box shows or hides
-**files to include** and **files to exclude** (`Ctrl+Shift+H`); they accept
-comma-separated globs. `*` and `?` stay within one path segment, `**` crosses directories, and a
-pattern without a slash matches a file name or any directory segment, so
-`*.rs`, `src/**/*.rs`, `**/target/**` and `node_modules` all work as expected.
+The search box stays compact as a simple gray field and grows as the query
+wraps, up to ten lines. It reveals a full blue border while it has focus
+without moving the text. The `☰` button at the right end of the box opens a
+menu with **Match Case**, **Match Whole Word**, **Use Regular Expression**,
+**Replace**, **files to include** and **files to exclude**. The match options
+toggle matching behaviour; the field items show or hide their input, and
+checkmarks mark the enabled or visible ones. `Ctrl+H` toggles Replace and
+`Ctrl+Shift+H` toggles both filters. Regular expressions use Rust's `regex`
+syntax (look-around and backreferences are not supported).
+The filter fields accept comma-separated globs. `*` and `?` stay within one path
+segment, `**` crosses directories, and a pattern without a slash matches a file
+name or any directory segment, so `*.rs`, `src/**/*.rs`, `**/target/**` and
+`node_modules` all work as expected.
 
 `Replace All` (or `Ctrl+Enter` in the replacement field) replaces every match in
 the results. Files with unsaved editor tabs are skipped and reported in the
@@ -243,10 +248,10 @@ be read inline or side-by-side; both layouts are rendered from the same per-file
 diff, so staging and discarding work in either one. See the key table above for
 `t`, `w`, `[` and `]`.
 
-Clicking the message box lets you type, and the commit area uses a framed
+Clicking the message box lets you type, and the commit area uses an underlined
 message field that grows from one to ten lines as you type (`Alt+Enter` inserts
-a newline), with a compact `✓` / `▾` split button underneath. The field border
-turns blue while editing. ongit places the terminal's real cursor in the field
+a newline), with a compact `✓` / `▾` split button underneath. The field reveals
+a blue border while editing without moving the message. ongit places the terminal's real cursor in the field
 while editing, so IME composition (including Japanese input) appears inside the
 input box. The scroll wheel moves through the list and the diff. (Terminal text
 selection usually still works with the terminal's modifier key, e.g. Option on
