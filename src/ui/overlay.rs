@@ -31,6 +31,7 @@ og — keys
   ctrl+s             save the active file
   alt+enter          newline in the commit message
   up / down          move between message lines while editing
+  ctrl+shift+e/f/g   Explorer / Search / Source Control
   f / p / P          fetch / pull / push
   r                  refresh status
   L                  git command log
@@ -58,11 +59,26 @@ og — keys
   ctrl+s             save the active file
   esc                leave file editing
 
+  search
+  tab                query → replace → include → exclude
+  enter              run the search / replace all from the replace field
+  esc                leave the input and focus the results
+  /                  focus the query again
+  j / k              move through files and matches
+  h / l              collapse / expand a file group
+  enter, space       expand a file group / open a match
+  ctrl+h             show or hide the replace field
+  ctrl+shift+h       show or hide files to include / exclude
+  alt+c              toggle case-sensitive matching
+  ctrl+enter         replace all matches
+
 mouse
   click ✓ / ▾        commit / commit options (Commit, Amend)
   click ⟳ / ? / ☰    refresh / help / section menu
   click ☰            show / hide Repositories, Changes, Graph
-  click activity     switch Explorer / Source Control
+  click ☰ (search)   show / hide files to include / exclude
+  click activity     switch Explorer / Source Control / Search
+  click a search row expand a file group / open a match
   click a folder     expand / collapse it
   click a file       open it in a tab
   click in a file    place the caret and start editing

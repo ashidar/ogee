@@ -11,5 +11,6 @@ pub mod config;
 pub mod explorer;
 pub mod git;
 pub mod input;
+pub mod search;
 pub mod syntax;
 pub mod ui;

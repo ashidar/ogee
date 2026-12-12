@@ -13,6 +13,7 @@ pub mod graph;
 pub mod menu;
 pub mod overlay;
 pub mod repositories;
+pub mod search;
 pub mod side_by_side;
 pub mod tabs;
 pub mod theme;
@@ -187,6 +188,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         } else {
             app.graph_view_height = 0;
         }
+    } else if app.activity == Activity::Search {
+        app.list_view_height = 0;
+        app.graph_view_height = 0;
+        search::render(frame, sidebar, app);
     } else {
         app.list_view_height = 0;
         app.graph_view_height = 0;

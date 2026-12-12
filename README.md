@@ -12,6 +12,8 @@ keyboard. The command is `og`.
 
 - **Explorer / file manager** — browse the tree, open tabs, and move around the
   working tree.
+- **Search** — find text across the working tree with include/exclude globs and
+  replace every match.
 - **Editor** — edit and save files in place, with syntax highlighting and line
   numbers.
 - **Source Control** — review changes, read diffs, stage files, hunks or lines,
@@ -22,8 +24,8 @@ Version 1.1.0 (macOS and Linux). The Source Control view is split into
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
-fetch / pull / push, an Explorer with editor tabs, in-place file editing and
-syntax highlighting are implemented. Branch management, stashes, rebases and
+fetch / pull / push, an Explorer with editor tabs, in-place file editing,
+project-wide search with replace, and syntax highlighting are implemented. Branch management, stashes, rebases and
 conflict resolution are not implemented, and neither are file history or blame.
 
 ## Install
@@ -90,6 +92,22 @@ opening a folder starts in the file tree.
 | hover a row | show ⊞ expand-all / ⊟ collapse-all (folders), ⧉ copy name, ✎ rename and ✕ delete icons |
 | `tab` | switch between the file tree / change list and the editor |
 
+**Search**
+
+| Key | Action |
+| --- | --- |
+| `tab` | cycle the visible fields (query → replacement → files to include → files to exclude) |
+| `enter` | run the search, or replace all from the replacement field |
+| `esc` | leave the input and focus the results |
+| `/` | focus the query again |
+| `j` / `k`, `↑` / `↓` | move through files and matches |
+| `h` / `l`, `←` / `→` | collapse / expand a file group |
+| `enter`, `space` | expand a file group / open a match in the editor |
+| `ctrl+h` | show or hide the replacement field |
+| `ctrl+shift+h` | show or hide files to include / exclude |
+| `alt+c` | toggle case-sensitive matching |
+| `ctrl+enter` | replace all matches |
+
 **Editor**
 
 | Key | Action |
@@ -128,6 +146,7 @@ opening a folder starts in the file tree.
 
 | Key | Action |
 | --- | --- |
+| `ctrl+shift+e` / `ctrl+shift+f` / `ctrl+shift+g` | Explorer / Search / Source Control |
 | `f` / `p` / `P` | fetch / pull / push |
 | `r` | refresh |
 | `L` | git command log |
@@ -137,10 +156,11 @@ opening a folder starts in the file tree.
 
 ## Explorer / file manager
 
-The activity bar on the far left switches between the working-tree Explorer and
-Source Control. It uses Nerd Font icons by default and falls back to plain
-Unicode when `icons = "unicode"` is set in the configuration. The Source Control
-icon shows the total number of staged and unstaged files as a small badge.
+The activity bar on the far left switches between the working-tree Explorer,
+Source Control and Search. It uses Nerd Font icons by default and falls back to
+plain Unicode when `icons = "unicode"` is set in the configuration. The Source
+Control icon shows the total number of staged and unstaged files as a small
+badge.
 
 The Explorer lists tracked and untracked files (respecting `.gitignore` in a git
 repository); click a folder to expand or collapse it and a file to open it in a
@@ -158,6 +178,28 @@ Diffs and files share the tab bar at the top of the editor; click a tab to
 switch and `×` to close it. Because both the Explorer and the change list use
 the same tab bar, opening a diff and opening a file feel like the same
 operation.
+
+## Search
+
+The Search activity finds literal text across tracked and untracked files
+(respecting `.gitignore`), groups matches by file and shows the matching line
+with the query highlighted. Results update as you type after a short pause;
+`Enter` runs the search immediately and moves the focus to the results. Open a
+match with `Enter` or a click to jump to that file and line in the editor.
+
+The query row has two toggles: `Aa` switches between case-insensitive and
+case-sensitive matching, and the chevron shows or hides the replacement field
+(`Ctrl+H`). The `☰` button in the search header shows or hides **files to
+include** and **files to exclude** (`Ctrl+Shift+H`); they accept comma-separated
+globs. `*` and `?` stay within one path segment, `**` crosses directories, and a
+pattern without a slash matches a file name or any directory segment, so
+`*.rs`, `src/**/*.rs`, `**/target/**` and `node_modules` all work as expected.
+
+`Replace All` (or `Ctrl+Enter` in the replacement field) replaces every match in
+the results. Files with unsaved editor tabs are skipped and reported in the
+toast; everything else is written to disk and the search refreshes. Binary
+files, non-UTF-8 files and files larger than 2 MiB are skipped, and very large
+result sets are capped so the UI stays responsive.
 
 ## Editor
 
@@ -395,10 +437,12 @@ cargo publish
 - The Graph is read-only (no checkout, branch creation or commit actions).
   File history and blame are not implemented.
 - Expanded diff gaps cannot be collapsed again after expanding.
-- The Explorer and editor are plain text. There is no search, LSP, diagnostics
-  or auto-formatting; files larger than 256 KiB are not highlighted.
-- The activity bar is mouse-only for switching between Explorer and Source
-  Control.
+- The Explorer and editor are plain text. Search matches literal text only —
+  there is no regex, whole-word or symbol search — and there is no LSP,
+  diagnostics or auto-formatting; files larger than 256 KiB are not highlighted.
+- The activity bar itself is mouse-only; use `Ctrl+Shift+E`, `Ctrl+Shift+G` or
+  `Ctrl+Shift+F` to switch to Explorer, Source Control or Search from the
+  keyboard.
 - Published Linux binaries target x86_64 (musl). Other architectures can build
   from source.
 - `brew install ongit` without a tap requires homebrew-core adoption; the

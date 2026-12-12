@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,6 +26,7 @@ use crate::git::ops;
 use crate::git::patch::{self, Direction, HunkSelection};
 use crate::git::status::{self, Change, Status};
 use crate::input::Input;
+use crate::search::{self, Search, SearchField, SearchRow};
 use crate::ui;
 use crate::ui::side_by_side::{MAX_SPLIT, MIN_SPLIT};
 use crate::ui::theme::Theme;
@@ -138,7 +141,17 @@ pub struct RenamePrompt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
     Files,
+    Search,
     Git,
+}
+
+/// Clickable buttons in the Search sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchButton {
+    ToggleReplace,
+    ToggleFilters,
+    MatchCase,
+    ReplaceAll,
 }
 
 pub const ACTIVITY_WIDTH: u16 = 6;
@@ -267,6 +280,20 @@ pub struct SyncJob {
     rx: Receiver<Result<String>>,
 }
 
+/// A project search running off the UI thread. Dropping the job cancels the
+/// worker so a new query can replace an old scan promptly.
+struct SearchJob {
+    request: search::Request,
+    rx: Receiver<Result<search::Results>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for SearchJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// A rendered row in the diff pane. Used for cursor placement and selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffRow {
@@ -351,8 +378,18 @@ pub struct HitAreas {
     pub rows: Vec<(Rect, usize)>,
     pub changes_actions: Vec<(Rect, usize, ChangeAction)>,
     pub activity_files: Rect,
+    pub activity_search: Rect,
     pub activity_git: Rect,
     pub explorer_rows: Vec<(Rect, usize)>,
+    pub search_query: Rect,
+    pub search_replace: Rect,
+    pub search_include: Rect,
+    pub search_exclude: Rect,
+    pub search_toggle_replace: Rect,
+    pub search_toggle_filters: Rect,
+    pub search_match_case: Rect,
+    pub search_replace_all: Rect,
+    pub search_rows: Vec<(Rect, usize)>,
     pub tabs: Vec<(Rect, usize)>,
     pub tab_closes: Vec<(Rect, usize)>,
     pub diff: Rect,
@@ -398,6 +435,10 @@ pub struct App {
     pub focus: Focus,
     pub activity: Activity,
     pub explorer: Explorer,
+    pub search: Search,
+    pub search_pending: bool,
+    search_job: Option<SearchJob>,
+    search_last_edit: Instant,
     pub tabs: Vec<Tab>,
     pub active_tab: Option<usize>,
     pub file_editing: bool,
@@ -426,6 +467,8 @@ pub struct App {
     pub hover_change_action: Option<(usize, ChangeAction)>,
     pub hover_activity: Option<Activity>,
     pub hover_explorer: Option<usize>,
+    pub hover_search_row: Option<usize>,
+    pub hover_search_button: Option<SearchButton>,
     pub hover_tab: Option<usize>,
     pub hover_tab_close: Option<usize>,
     pub hover_line_action: Option<usize>,
@@ -503,6 +546,10 @@ impl App {
             focus: Focus::Changes,
             activity: Activity::Files,
             explorer,
+            search: Search::default(),
+            search_pending: false,
+            search_job: None,
+            search_last_edit: Instant::now(),
             tabs: Vec::new(),
             active_tab: None,
             file_editing: false,
@@ -531,6 +578,8 @@ impl App {
             hover_change_action: None,
             hover_activity: None,
             hover_explorer: None,
+            hover_search_row: None,
+            hover_search_button: None,
             hover_tab: None,
             hover_tab_close: None,
             hover_line_action: None,
@@ -606,6 +655,10 @@ impl App {
             if let Err(err) = self.explorer.refresh(&self.repo) {
                 self.set_error(format!("failed to refresh file tree: {err:#}"));
             }
+            if self.activity == Activity::Search && !self.search.query.is_empty() {
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
             self.fs_pending = false;
             return;
         }
@@ -632,6 +685,10 @@ impl App {
                 }
                 self.reload_graph();
                 self.reload_active_view();
+                if self.activity == Activity::Search && !self.search.query.is_empty() {
+                    self.search_pending = true;
+                    self.search_last_edit = Instant::now();
+                }
             }
             Err(err) => self.set_error(format!("refresh failed: {err:#}")),
         }
@@ -1188,6 +1245,20 @@ impl App {
         self.file_editing = false;
         self.menu_open = false;
         self.commit_options_open = false;
+        self.overlay = None;
+        self.search.field = if activity == Activity::Search {
+            if self.search.query.is_empty() {
+                self.search.clear_results();
+            } else if self.search_job.is_none() {
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+            }
+            Some(SearchField::Query)
+        } else {
+            None
+        };
+        self.hover_search_row = None;
+        self.hover_search_button = None;
     }
 
     pub fn active_file_tab(&self) -> Option<&FileTab> {
@@ -1435,6 +1506,304 @@ impl App {
             .collect()
     }
 
+    fn search_input_mut(&mut self, field: SearchField) -> &mut Input {
+        match field {
+            SearchField::Query => &mut self.search.query,
+            SearchField::Replace => &mut self.search.replace,
+            SearchField::Include => &mut self.search.include,
+            SearchField::Exclude => &mut self.search.exclude,
+        }
+    }
+
+    /// Query, include and exclude edits schedule a debounced search. The
+    /// replacement text does not change what is found.
+    fn search_input_changed(&mut self, field: SearchField) {
+        if field != SearchField::Replace {
+            self.search_pending = true;
+            self.search_last_edit = Instant::now();
+        }
+    }
+
+    /// Synchronous search, used by tests and by the replace flow once the
+    /// files are already being rewritten on the UI thread.
+    #[cfg(test)]
+    fn search_sync(&mut self) {
+        self.search_pending = false;
+        let request = self.search.request();
+        if request.query.is_empty() {
+            self.search.clear_results();
+            return;
+        }
+        match search::find(&self.repo, &request) {
+            Ok(results) => self.search.apply(results, request.query),
+            Err(err) => self.set_error(format!("search failed: {err:#}")),
+        }
+    }
+
+    /// Start a search on a worker thread. Any previous scan is cancelled by
+    /// dropping its job, so typing a new query never waits for the old one.
+    fn start_search(&mut self) {
+        self.search_pending = false;
+        let request = self.search.request();
+        if request.query.is_empty() {
+            self.search_job = None;
+            self.search.clear_results();
+            return;
+        }
+
+        let repo = self.repo.clone();
+        let worker_request = request.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let (tx, rx) = channel();
+        thread::spawn(move || {
+            let result = search::find_with_cancel(&repo, &worker_request, &worker_cancel);
+            let _ = tx.send(result);
+        });
+
+        self.search_job = Some(SearchJob {
+            request,
+            rx,
+            cancel,
+        });
+        self.search.searching = true;
+    }
+
+    fn poll_search(&mut self) {
+        let Some(outcome) = self.search_job.as_ref().map(|job| job.rx.try_recv()) else {
+            return;
+        };
+        match outcome {
+            Ok(Ok(results)) => {
+                let request = self.search_job.as_ref().map(|job| job.request.clone());
+                self.search_job = None;
+                self.search.searching = false;
+                let Some(request) = request else {
+                    return;
+                };
+                if request.same_search(&self.search.request()) {
+                    self.search.apply(results, request.query);
+                } else if self.search.query.is_empty() {
+                    self.search.clear_results();
+                } else {
+                    self.search_pending = true;
+                }
+            }
+            Ok(Err(err)) => {
+                let stale = self
+                    .search_job
+                    .as_ref()
+                    .is_some_and(|job| !job.request.same_search(&self.search.request()));
+                self.search_job = None;
+                self.search.searching = false;
+                if stale {
+                    self.search_pending = true;
+                } else {
+                    self.set_error(format!("search failed: {err:#}"));
+                }
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.search_job = None;
+                self.search.searching = false;
+                self.set_error("The search worker ended unexpectedly".to_string());
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+
+    fn toggle_search_replace(&mut self) {
+        self.search.show_replace = !self.search.show_replace;
+        self.focus = Focus::Changes;
+        if self.search.show_replace {
+            self.search.field = Some(SearchField::Replace);
+        } else if self.search.field == Some(SearchField::Replace) {
+            self.search.field = Some(SearchField::Query);
+        }
+    }
+
+    fn toggle_search_filters(&mut self) {
+        self.search.show_filters = !self.search.show_filters;
+        self.focus = Focus::Changes;
+        if !self.search.show_filters
+            && matches!(
+                self.search.field,
+                Some(SearchField::Include | SearchField::Exclude)
+            )
+        {
+            self.search.field = Some(SearchField::Query);
+        }
+    }
+
+    fn handle_search_key(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let field = self.search.field.unwrap_or(SearchField::Query);
+        self.focus = Focus::Changes;
+
+        if control && shift && key.code == KeyCode::Char('h') {
+            self.toggle_search_filters();
+            return;
+        }
+        if control && key.code == KeyCode::Char('h') {
+            self.toggle_search_replace();
+            return;
+        }
+        if alt && key.code == KeyCode::Char('c') {
+            self.search.match_case = !self.search.match_case;
+            self.search_pending = true;
+            self.search_last_edit = Instant::now();
+            return;
+        }
+
+        match key.code {
+            KeyCode::Esc => {
+                self.focus = Focus::Changes;
+                self.search.field = None;
+                if self.search_pending {
+                    self.start_search();
+                }
+            }
+            KeyCode::Tab => {
+                self.focus = Focus::Changes;
+                self.search.cycle_field(shift);
+            }
+            KeyCode::BackTab => {
+                self.focus = Focus::Changes;
+                self.search.cycle_field(true);
+            }
+            KeyCode::Enter if control || field == SearchField::Replace => {
+                self.replace_all_search();
+            }
+            KeyCode::Enter => {
+                self.start_search();
+                self.search.field = None;
+            }
+            KeyCode::Char('u') if control => {
+                self.search_input_mut(field).clear();
+                self.search_input_changed(field);
+            }
+            KeyCode::Char(ch) if !control && !alt => {
+                self.search_input_mut(field).insert(ch);
+                self.search_input_changed(field);
+            }
+            KeyCode::Backspace => {
+                self.search_input_mut(field).backspace();
+                self.search_input_changed(field);
+            }
+            KeyCode::Delete => {
+                self.search_input_mut(field).delete();
+                self.search_input_changed(field);
+            }
+            KeyCode::Left => self.search_input_mut(field).left(),
+            KeyCode::Right => self.search_input_mut(field).right(),
+            KeyCode::Home => self.search_input_mut(field).home(),
+            KeyCode::End => self.search_input_mut(field).end(),
+            _ => {}
+        }
+    }
+
+    fn activate_search_row(&mut self) {
+        let Some(row) = self.search.selected_row() else {
+            return;
+        };
+        match row {
+            SearchRow::File(file) => self.search.toggle_file(file),
+            SearchRow::Match { file, index } => {
+                let Some(result) = self.search.files.get(file) else {
+                    return;
+                };
+                let Some(hit) = result.matches.get(index) else {
+                    return;
+                };
+                let path = result.path.clone();
+                let line = hit.line;
+                let column = hit.column;
+                self.open_file_tab(&path);
+                if self.active_file_tab().is_none() {
+                    return;
+                }
+                if let Some(tab_index) = self.active_tab
+                    && let Some(file_tab) = self.tabs[tab_index].file.as_mut()
+                {
+                    file_tab.input.goto_line(line);
+                    for _ in 0..column {
+                        file_tab.input.right();
+                    }
+                    file_tab.offset = line.saturating_sub(2);
+                }
+                self.focus = Focus::Diff;
+                self.file_editing = true;
+            }
+        }
+    }
+
+    fn replace_all_search(&mut self) {
+        let request = self.search.request();
+        if request.query.is_empty() {
+            self.set_info("Type something to search for first".to_string());
+            return;
+        }
+        // Stop any background reader before rewriting files.
+        self.search_job = None;
+        self.search.searching = false;
+        self.search_pending = false;
+        let skip = self.dirty_file_paths();
+        let report = search::replace_all(&self.repo, &request, &skip);
+        if report.truncated {
+            self.set_error(
+                "Too many matches to replace safely — narrow the search first".to_string(),
+            );
+            return;
+        }
+
+        for path in &report.changed {
+            let absolute = self.repo.root().join(path);
+            let Ok(text) = std::fs::read_to_string(&absolute) else {
+                continue;
+            };
+            if let Some(file) = self
+                .tabs
+                .iter_mut()
+                .filter_map(|tab| tab.file.as_mut())
+                .find(|file| &file.path == path)
+            {
+                file.input.set(&text);
+                file.original = text;
+                file.dirty = false;
+                file.selection = None;
+            }
+        }
+
+        if report.occurrences > 0 {
+            self.refresh();
+            self.start_search();
+        }
+
+        if !report.errors.is_empty() {
+            self.set_error(format!("replace failed: {}", report.errors.join("; ")));
+        } else if report.occurrences > 0 {
+            let mut message = format!(
+                "Replaced {} occurrence(s) in {} file(s)",
+                report.occurrences, report.files
+            );
+            if !report.skipped.is_empty() {
+                message.push_str(&format!(
+                    " — skipped {} unsaved file(s)",
+                    report.skipped.len()
+                ));
+            }
+            self.set_info(message);
+        } else if !report.skipped.is_empty() {
+            self.set_error(format!(
+                "Skipped {} file(s) with unsaved changes; save them first",
+                report.skipped.len()
+            ));
+        } else {
+            self.set_info("Nothing to replace".to_string());
+        }
+    }
+
     /// Quit directly, or ask what to do about unsaved editor tabs first.
     fn request_quit(&mut self) {
         let dirty = self.dirty_file_paths();
@@ -1543,6 +1912,8 @@ impl App {
         self.hover_change_action = None;
         self.hover_activity = None;
         self.hover_explorer = None;
+        self.hover_search_row = None;
+        self.hover_search_button = None;
         self.hover_tab = None;
         self.hover_tab_close = None;
         self.hover_line_action = None;
@@ -1580,6 +1951,26 @@ impl App {
         if self.confirm.is_some() {
             self.handle_confirm_key(key);
             return Ok(());
+        }
+
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && key.modifiers.contains(KeyModifiers::SHIFT)
+        {
+            match key.code {
+                KeyCode::Char('e' | 'E') => {
+                    self.set_activity(Activity::Files);
+                    return Ok(());
+                }
+                KeyCode::Char('f' | 'F') => {
+                    self.set_activity(Activity::Search);
+                    return Ok(());
+                }
+                KeyCode::Char('g' | 'G') => {
+                    self.set_activity(Activity::Git);
+                    return Ok(());
+                }
+                _ => {}
+            }
         }
 
         if self.editing {
@@ -1637,6 +2028,11 @@ impl App {
             return Ok(());
         }
 
+        if self.activity == Activity::Search && self.search.field.is_some() {
+            self.handle_search_key(key);
+            return Ok(());
+        }
+
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
             self.save_active_file();
             return Ok(());
@@ -1645,6 +2041,52 @@ impl App {
         if self.file_editing {
             self.handle_file_key(key)?;
             return Ok(());
+        }
+
+        if self.activity == Activity::Search {
+            match key.code {
+                KeyCode::Char('h')
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && key.modifiers.contains(KeyModifiers::SHIFT) =>
+                {
+                    self.toggle_search_filters();
+                    return Ok(());
+                }
+                KeyCode::Char('h') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    self.toggle_search_replace();
+                    return Ok(());
+                }
+                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::ALT) => {
+                    self.search.match_case = !self.search.match_case;
+                    self.search_pending = true;
+                    self.search_last_edit = Instant::now();
+                    return Ok(());
+                }
+                KeyCode::Enter if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    self.replace_all_search();
+                    return Ok(());
+                }
+                KeyCode::Char('/') | KeyCode::Tab | KeyCode::BackTab => {
+                    self.focus = Focus::Changes;
+                    self.file_editing = false;
+                    self.search.field = Some(SearchField::Query);
+                    return Ok(());
+                }
+                KeyCode::Esc => {
+                    self.focus = Focus::Changes;
+                    self.file_editing = false;
+                    return Ok(());
+                }
+                KeyCode::Char('h') | KeyCode::Left if self.focus == Focus::Changes => {
+                    self.search.collapse_selected();
+                    return Ok(());
+                }
+                KeyCode::Char('l') | KeyCode::Right if self.focus == Focus::Changes => {
+                    self.search.expand_selected();
+                    return Ok(());
+                }
+                _ => {}
+            }
         }
 
         match key.code {
@@ -1709,7 +2151,9 @@ impl App {
                 }
             }
             KeyCode::Enter => {
-                if self.activity == Activity::Files && self.focus == Focus::Changes {
+                if self.activity == Activity::Search && self.focus == Focus::Changes {
+                    self.activate_search_row();
+                } else if self.activity == Activity::Files && self.focus == Focus::Changes {
                     self.open_explorer_entry();
                 } else if self.active_file_tab().is_some() {
                     self.file_editing = true;
@@ -1889,13 +2333,11 @@ impl App {
             return;
         }
         match self.focus {
-            Focus::Changes => {
-                if self.activity == Activity::Files {
-                    self.open_explorer_entry();
-                } else {
-                    self.toggle_stage();
-                }
-            }
+            Focus::Changes => match self.activity {
+                Activity::Files => self.open_explorer_entry(),
+                Activity::Search => self.activate_search_row(),
+                Activity::Git => self.toggle_stage(),
+            },
             Focus::Diff => self.apply_diff_action(),
             Focus::Graph => {}
         }
@@ -2342,9 +2784,18 @@ impl App {
             }
             Focus::Graph => self.move_graph(delta),
             Focus::Changes => {
-                if self.activity == Activity::Files {
-                    self.explorer.move_selection(delta);
-                    return;
+                match self.activity {
+                    Activity::Files => {
+                        self.explorer.move_selection(delta);
+                        return;
+                    }
+                    Activity::Search => {
+                        if self.search.field.is_none() {
+                            self.search.move_selection(delta);
+                        }
+                        return;
+                    }
+                    Activity::Git => {}
                 }
                 if self.items.is_empty() {
                     return;
@@ -2390,13 +2841,26 @@ impl App {
                 }
             }
             Focus::Changes => {
-                if self.activity == Activity::Files {
-                    if last {
-                        self.explorer.select_last();
-                    } else {
-                        self.explorer.select_first();
+                match self.activity {
+                    Activity::Files => {
+                        if last {
+                            self.explorer.select_last();
+                        } else {
+                            self.explorer.select_first();
+                        }
+                        return;
                     }
-                    return;
+                    Activity::Search => {
+                        if self.search.field.is_none() {
+                            if last {
+                                self.search.select_last();
+                            } else {
+                                self.search.select_first();
+                            }
+                        }
+                        return;
+                    }
+                    Activity::Git => {}
                 }
                 if self.items.is_empty() {
                     return;
@@ -2429,13 +2893,14 @@ impl App {
                 let step = (self.diff_view_height.max(1) as isize - 1).max(1);
                 self.move_cursor(direction * step);
             }
-            Focus::Changes => {
-                if self.activity == Activity::Files {
-                    self.explorer.move_selection(direction * 10);
-                } else {
-                    self.move_cursor(direction * 10);
+            Focus::Changes => match self.activity {
+                Activity::Files => self.explorer.move_selection(direction * 10),
+                Activity::Search => {
+                    let step = self.search.view_height.max(1) as isize - 1;
+                    self.move_cursor(direction * step.max(1));
                 }
-            }
+                Activity::Git => self.move_cursor(direction * 10),
+            },
         }
     }
 
@@ -2657,8 +3122,27 @@ impl App {
             .map(|(_, index)| *index);
         self.hover_activity = if self.hits.activity_files.contains(position) {
             Some(Activity::Files)
+        } else if self.hits.activity_search.contains(position) {
+            Some(Activity::Search)
         } else if self.hits.activity_git.contains(position) {
             Some(Activity::Git)
+        } else {
+            None
+        };
+        self.hover_search_row = self
+            .hits
+            .search_rows
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
+        self.hover_search_button = if self.hits.search_toggle_replace.contains(position) {
+            Some(SearchButton::ToggleReplace)
+        } else if self.hits.search_toggle_filters.contains(position) {
+            Some(SearchButton::ToggleFilters)
+        } else if self.hits.search_match_case.contains(position) {
+            Some(SearchButton::MatchCase)
+        } else if self.hits.search_replace_all.contains(position) {
+            Some(SearchButton::ReplaceAll)
         } else {
             None
         };
@@ -2855,9 +3339,79 @@ impl App {
             self.set_activity(Activity::Files);
             return;
         }
+        if self.hits.activity_search.contains(position) {
+            self.set_activity(Activity::Search);
+            return;
+        }
         if self.hits.activity_git.contains(position) {
             self.set_activity(Activity::Git);
             return;
+        }
+
+        if self.activity == Activity::Search {
+            if let Some((_, index)) = self
+                .hits
+                .search_rows
+                .iter()
+                .find(|(rect, _)| rect.contains(position))
+            {
+                self.focus = Focus::Changes;
+                self.editing = false;
+                self.file_editing = false;
+                self.search.field = None;
+                self.search.selected = *index;
+                self.search.ensure_visible();
+                self.activate_search_row();
+                return;
+            }
+            if self.hits.search_query.contains(position) {
+                self.focus = Focus::Changes;
+                self.editing = false;
+                self.file_editing = false;
+                self.search.field = Some(SearchField::Query);
+                return;
+            }
+            if self.hits.search_replace.contains(position) {
+                self.focus = Focus::Changes;
+                self.editing = false;
+                self.file_editing = false;
+                self.search.field = Some(SearchField::Replace);
+                return;
+            }
+            if self.hits.search_include.contains(position) {
+                self.focus = Focus::Changes;
+                self.editing = false;
+                self.file_editing = false;
+                self.search.field = Some(SearchField::Include);
+                return;
+            }
+            if self.hits.search_exclude.contains(position) {
+                self.focus = Focus::Changes;
+                self.editing = false;
+                self.file_editing = false;
+                self.search.field = Some(SearchField::Exclude);
+                return;
+            }
+            if self.hits.search_toggle_replace.contains(position) {
+                self.toggle_search_replace();
+                return;
+            }
+            if self.hits.search_toggle_filters.contains(position) {
+                self.toggle_search_filters();
+                return;
+            }
+            if self.hits.search_match_case.contains(position) {
+                self.search.match_case = !self.search.match_case;
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+                return;
+            }
+            if self.hits.search_replace_all.contains(position) {
+                self.replace_all_search();
+                return;
+            }
+            // Clicking anywhere else in the Search activity leaves the input.
+            self.search.field = None;
         }
 
         if let Some((_, index)) = self
@@ -3137,6 +3691,8 @@ impl App {
         self.hover_change_action = None;
         self.hover_activity = None;
         self.hover_explorer = None;
+        self.hover_search_row = None;
+        self.hover_search_button = None;
         self.hover_tab = None;
         self.hover_tab_close = None;
         self.hover_line_action = None;
@@ -3146,6 +3702,17 @@ impl App {
         let position = Position::new(column, row);
 
         if self
+            .hits
+            .search_rows
+            .iter()
+            .any(|(rect, _)| rect.contains(position))
+        {
+            self.focus = Focus::Changes;
+            self.editing = false;
+            self.file_editing = false;
+            self.search.field = None;
+            self.search.move_selection(delta.signum());
+        } else if self
             .hits
             .graph_rows
             .iter()
@@ -3228,6 +3795,13 @@ impl App {
 
     fn tick(&mut self) {
         self.poll_sync();
+        self.poll_search();
+        if self.search_pending
+            && self.activity == Activity::Search
+            && self.search_last_edit.elapsed() >= Duration::from_millis(200)
+        {
+            self.start_search();
+        }
         if let Some(watcher) = &self.fs
             && watcher.drain()
         {
@@ -3254,7 +3828,7 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
     loop {
         terminal.draw(|frame| ui::draw(frame, &mut app))?;
 
-        if event::poll(Duration::from_millis(250))?
+        if event::poll(Duration::from_millis(100))?
             && let event = event::read()?
         {
             match event {
@@ -3582,6 +4156,176 @@ mod tests {
             .map(|entry| entry.name.as_str())
             .collect();
         assert_eq!(names, vec!["src"]);
+    }
+
+    #[test]
+    fn search_finds_a_match_and_opens_it_at_the_right_column() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src")).expect("mkdir");
+        std::fs::write(
+            dir.path().join("src/main.rs"),
+            "fn main() {\n    let needle = 1;\n}\n",
+        )
+        .expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Search);
+        app.search.query.set("needle");
+        app.search_sync();
+
+        assert_eq!(app.search.total, 1);
+        assert_eq!(app.search.files[0].path, "src/main.rs");
+        assert_eq!(app.search.rows.len(), 2);
+
+        app.search.selected = 1;
+        app.activate_search_row();
+        let file = app.active_file_tab().expect("open file");
+        assert_eq!(file.input.cursor_position(), (1, 8));
+        assert_eq!(app.focus, Focus::Diff);
+        assert!(app.file_editing);
+    }
+
+    #[test]
+    fn keyboard_shortcuts_switch_between_activities() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        app.on_key(KeyEvent::new(
+            KeyCode::Char('f'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ))
+        .expect("key");
+        assert_eq!(app.activity, Activity::Search);
+        assert_eq!(app.search.field, Some(SearchField::Query));
+
+        app.on_key(KeyEvent::new(
+            KeyCode::Char('e'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ))
+        .expect("key");
+        assert_eq!(app.activity, Activity::Files);
+
+        app.on_key(KeyEvent::new(
+            KeyCode::Char('g'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ))
+        .expect("key");
+        assert_eq!(app.activity, Activity::Git);
+    }
+
+    #[test]
+    fn background_search_applies_results_after_polling() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "needle\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Search);
+        app.search.query.set("needle");
+        app.start_search();
+        assert!(app.search.searching);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.search.searching && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.poll_search();
+        }
+
+        assert!(!app.search.searching);
+        assert_eq!(app.search.total, 1);
+        assert_eq!(app.search.files[0].path, "a.txt");
+    }
+
+    #[test]
+    fn clicking_the_burger_toggles_the_file_filters() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Search);
+        app.hits.search_toggle_filters = Rect::new(10, 0, 3, 1);
+
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 11,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.search.show_filters);
+
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 11,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(!app.search.show_filters);
+    }
+
+    #[test]
+    fn clicking_the_search_activity_focuses_the_query() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.hits.activity_search = Rect::new(0, 0, 5, 3);
+
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        });
+
+        assert_eq!(app.activity, Activity::Search);
+        assert_eq!(app.search.field, Some(SearchField::Query));
+    }
+
+    #[test]
+    fn typing_in_the_search_field_does_not_quit_or_refresh() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Search);
+        app.on_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE))
+            .expect("key");
+        app.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE))
+            .expect("key");
+
+        assert_eq!(app.search.query.text(), "qr");
+        assert!(!app.should_quit);
+    }
+
+    #[test]
+    fn replace_all_writes_files_and_skips_unsaved_tabs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "foo foo\n").expect("file");
+        std::fs::write(dir.path().join("b.txt"), "foo\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.open_file_tab("a.txt");
+        if let Some(file) = app.tabs[0].file.as_mut() {
+            file.input.insert('x');
+            file.dirty = true;
+        }
+
+        app.set_activity(Activity::Search);
+        app.search.query.set("foo");
+        app.search.replace.set("bar");
+        app.replace_all_search();
+
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("b.txt")).unwrap(),
+            "bar\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "foo foo\n"
+        );
+        assert!(
+            app.toast
+                .as_ref()
+                .is_some_and(|toast| toast.text.contains("skipped"))
+        );
     }
 
     #[test]

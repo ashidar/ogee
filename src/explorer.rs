@@ -263,7 +263,7 @@ impl Explorer {
 
 /// Recursively list files below `root` when there is no git index to consult.
 /// `.git` is skipped and the walk is capped so a huge tree cannot stall the UI.
-fn walk_files(root: &Path, dir: &Path, files: &mut Vec<String>) {
+pub(crate) fn walk_files(root: &Path, dir: &Path, files: &mut Vec<String>) {
     const LIMIT: usize = 20_000;
     if files.len() >= LIMIT {
         return;

@@ -5,6 +5,17 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Added
+
+- A **Search** activity that finds literal text across the working tree,
+  groups matches by file and opens a match at its line. It supports
+  case-sensitive matching, comma-separated include/exclude globs and
+  replacing every match, with unsaved editor tabs skipped.
+- `Ctrl+Shift+E`, `Ctrl+Shift+F` and `Ctrl+Shift+G` switch between the
+  Explorer, Search and Source Control activities from the keyboard.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added

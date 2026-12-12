@@ -48,6 +48,8 @@ pub struct Theme {
     pub syntax_heading: Color,
     pub syntax_link: Color,
     pub syntax_code: Color,
+    pub search_match_bg: Color,
+    pub search_match_fg: Color,
 }
 
 impl Theme {
@@ -100,6 +102,8 @@ impl Theme {
             syntax_heading: Color::Rgb(86, 156, 214),
             syntax_link: Color::Rgb(89, 161, 212),
             syntax_code: Color::Rgb(215, 186, 125),
+            search_match_bg: Color::Rgb(97, 78, 0),
+            search_match_fg: Color::Rgb(255, 255, 255),
         }
     }
 
@@ -145,6 +149,8 @@ impl Theme {
             syntax_heading: Color::LightBlue,
             syntax_link: Color::Blue,
             syntax_code: Color::LightYellow,
+            search_match_bg: Color::Yellow,
+            search_match_fg: Color::Black,
         }
     }
 
