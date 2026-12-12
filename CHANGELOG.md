@@ -5,7 +5,7 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-13
 
 ### Added
 
@@ -54,5 +54,6 @@ user-facing changes in the Git history.
 
 Earlier releases are available from the Git tags and the GitHub releases page.
 
+[1.1.0]: https://github.com/ashidar/ongit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ashidar/ongit/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/ashidar/ongit/compare/v0.4.0...v0.5.0

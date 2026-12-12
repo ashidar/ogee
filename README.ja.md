@@ -15,7 +15,7 @@ VS Code 風の Source Control ビューを同じ画面に置きます。キー�
 - **Source Control** — 変更と差分を確認し、ファイル・ハンク・行単位でステージして
   コミットする。
 
-バージョン 1.0.0（macOS と Linux）。Source Control ビューは最近のエディタと同じく
+バージョン 1.1.0（macOS と Linux）。Source Control ビューは最近のエディタと同じく
 **Repositories**、**Changes**、**Graph** のセクションに分かれています。ステータスと差分の
 表示、折り返しと左右分割の調整ができるインライン／サイドバイサイドの差分表示、
 ホバーで表示されるファイル単位のステージ／破棄アイコン、ファイル／ハンク／行単位の
@@ -329,14 +329,14 @@ Nerd Font を導入し、tape の `Set FontFamily` を変更してください�
 ongit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
 バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
 
-1. `Cargo.toml` で `version = "1.0.0"` を設定する。
+1. `Cargo.toml` で `version = "1.1.0"` を設定する。
 2. `cargo check` を実行して、`Cargo.lock` に新しいバージョンを反映させる。
 3. コミットしてタグを付ける:
 
 ```sh
 git add Cargo.toml Cargo.lock CHANGELOG.md
-git commit -m "release: v1.0.0"
-git tag v1.0.0
+git commit -m "release: v1.1.0"
+git tag v1.1.0
 git push origin main --tags
 ```
 

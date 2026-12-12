@@ -17,7 +17,7 @@ keyboard. The command is `og`.
 - **Source Control** — review changes, read diffs, stage files, hunks or lines,
   and commit.
 
-Version 1.0.0 (macOS and Linux). The Source Control view is split into
+Version 1.1.0 (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
@@ -343,14 +343,14 @@ across every file.
 ongit uses semantic versioning. The Homebrew version comes from the Git
 tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
-1. Set `version = "1.0.0"` in `Cargo.toml`.
+1. Set `version = "1.1.0"` in `Cargo.toml`.
 2. Run `cargo check` so `Cargo.lock` picks up the new version.
 3. Commit and tag:
 
 ```sh
 git add Cargo.toml Cargo.lock CHANGELOG.md
-git commit -m "release: v1.0.0"
-git tag v1.0.0
+git commit -m "release: v1.1.0"
+git tag v1.1.0
 git push origin main --tags
 ```
 
