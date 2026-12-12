@@ -3364,6 +3364,24 @@ impl App {
                 self.activate_search_row();
                 return;
             }
+            if self.hits.search_toggle_replace.contains(position) {
+                self.toggle_search_replace();
+                return;
+            }
+            if self.hits.search_toggle_filters.contains(position) {
+                self.toggle_search_filters();
+                return;
+            }
+            if self.hits.search_match_case.contains(position) {
+                self.search.match_case = !self.search.match_case;
+                self.search_pending = true;
+                self.search_last_edit = Instant::now();
+                return;
+            }
+            if self.hits.search_replace_all.contains(position) {
+                self.replace_all_search();
+                return;
+            }
             if self.hits.search_query.contains(position) {
                 self.focus = Focus::Changes;
                 self.editing = false;
@@ -3390,24 +3408,6 @@ impl App {
                 self.editing = false;
                 self.file_editing = false;
                 self.search.field = Some(SearchField::Exclude);
-                return;
-            }
-            if self.hits.search_toggle_replace.contains(position) {
-                self.toggle_search_replace();
-                return;
-            }
-            if self.hits.search_toggle_filters.contains(position) {
-                self.toggle_search_filters();
-                return;
-            }
-            if self.hits.search_match_case.contains(position) {
-                self.search.match_case = !self.search.match_case;
-                self.search_pending = true;
-                self.search_last_edit = Instant::now();
-                return;
-            }
-            if self.hits.search_replace_all.contains(position) {
-                self.replace_all_search();
                 return;
             }
             // Clicking anywhere else in the Search activity leaves the input.

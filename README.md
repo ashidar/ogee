@@ -187,11 +187,12 @@ with the query highlighted. Results update as you type after a short pause;
 `Enter` runs the search immediately and moves the focus to the results. Open a
 match with `Enter` or a click to jump to that file and line in the editor.
 
-The query row has two toggles: `Aa` switches between case-insensitive and
-case-sensitive matching, and the chevron shows or hides the replacement field
-(`Ctrl+H`). The `☰` button in the search header shows or hides **files to
-include** and **files to exclude** (`Ctrl+Shift+H`); they accept comma-separated
-globs. `*` and `?` stay within one path segment, `**` crosses directories, and a
+The search box uses the same rounded border as the Source Control commit
+message. The chevron to its left shows or hides the replacement field
+(`Ctrl+H`), and `Aa` inside the box switches between case-insensitive and
+case-sensitive matching. The `☰` button just below the box shows or hides
+**files to include** and **files to exclude** (`Ctrl+Shift+H`); they accept
+comma-separated globs. `*` and `?` stay within one path segment, `**` crosses directories, and a
 pattern without a slash matches a file name or any directory segment, so
 `*.rs`, `src/**/*.rs`, `**/target/**` and `node_modules` all work as expected.
 
