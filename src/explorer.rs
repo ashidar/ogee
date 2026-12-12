@@ -54,6 +54,7 @@ impl Node {
 }
 
 impl Node {
+    #[cfg(test)]
     fn collect_dirs(&self, expanded: &mut BTreeSet<String>) {
         for child in self.children.values() {
             if child.is_dir {
@@ -68,7 +69,6 @@ impl Node {
 pub struct Explorer {
     root: Node,
     expanded: BTreeSet<String>,
-    initialized: bool,
     pub visible: Vec<Entry>,
     pub selected: usize,
     pub offset: usize,
@@ -112,11 +112,8 @@ impl Explorer {
     fn apply(&mut self, root: Node) {
         self.root = root;
 
-        if !self.initialized {
-            self.root.collect_dirs(&mut self.expanded);
-            self.initialized = true;
-        }
-
+        // Folders start collapsed so the tree opens at the top level; the user
+        // expands the folders they need with `enter`, `space` or a click.
         let selected = self
             .visible
             .get(self.selected)
@@ -268,7 +265,6 @@ mod tests {
             ..Explorer::default()
         };
         explorer.root.collect_dirs(&mut explorer.expanded);
-        explorer.initialized = true;
         explorer.rebuild_visible(None);
         explorer
     }
@@ -282,13 +278,39 @@ mod tests {
         std::fs::create_dir_all(dir.path().join(".git")).expect("mkdir");
 
         let repo = crate::git::Repo::plain(dir.path()).expect("plain repo");
-        let explorer = Explorer::load(&repo).expect("explorer");
+        let mut explorer = Explorer::load(&repo).expect("explorer");
+        let labels: Vec<_> = explorer
+            .visible
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(labels, vec!["src", "README.md"]);
+
+        explorer.selected = 0;
+        explorer.toggle_selected();
         let labels: Vec<_> = explorer
             .visible
             .iter()
             .map(|entry| entry.name.as_str())
             .collect();
         assert_eq!(labels, vec!["src", "main.rs", "README.md"]);
+    }
+
+    #[test]
+    fn starts_with_every_directory_collapsed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src/ui")).expect("mkdir");
+        std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").expect("file");
+        std::fs::write(dir.path().join("src/ui/diff.rs"), "fn diff() {}\n").expect("file");
+
+        let repo = crate::git::Repo::plain(dir.path()).expect("plain repo");
+        let explorer = Explorer::load(&repo).expect("explorer");
+        let labels: Vec<_> = explorer
+            .visible
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(labels, vec!["src"]);
     }
 
     #[test]
