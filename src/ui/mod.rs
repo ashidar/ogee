@@ -10,6 +10,7 @@ pub mod explorer;
 pub mod file_icons;
 pub mod file_view;
 pub mod graph;
+pub mod image_view;
 pub mod menu;
 pub mod overlay;
 pub mod repositories;
@@ -206,6 +207,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     tabs::render(frame, main_rows[0], app);
     if app.active_file_tab().is_some() {
         file_view::render(frame, main_rows[1], app);
+    } else if app.active_image_tab().is_some() {
+        image_view::render(frame, main_rows[1], app);
     } else {
         diff::render(frame, main_rows[1], app);
     }

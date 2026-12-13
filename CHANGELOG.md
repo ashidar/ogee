@@ -5,6 +5,18 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Added
+
+- Image files (PNG, JPEG, GIF, WebP, BMP, ICO and TIFF) open in a read-only
+  preview that is scaled to fit and drawn with half-block characters, so no
+  terminal graphics protocol is required. The toolbar shows the source
+  dimensions.
+- In the Explorer, `→` / `l` expands the selected folder one level and steps
+  into it when it is already open, while `←` / `h` collapses it or moves back
+  to the parent folder.
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

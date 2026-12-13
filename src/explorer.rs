@@ -191,6 +191,50 @@ impl Explorer {
         self.rebuild_visible(Some(&entry.path));
     }
 
+    /// Open one level of the selected folder. An already-open folder moves the
+    /// selection to its first child, like a file manager's right arrow.
+    pub fn expand_selected(&mut self) {
+        let Some(entry) = self.visible.get(self.selected).cloned() else {
+            return;
+        };
+        if !entry.is_dir {
+            return;
+        }
+        if self.expanded.contains(&entry.path) {
+            let first_child = self.visible.get(self.selected + 1);
+            if first_child.is_some_and(|child| child.depth > entry.depth) {
+                self.selected += 1;
+                self.ensure_visible();
+            }
+            return;
+        }
+        self.expanded.insert(entry.path.clone());
+        self.rebuild_visible(Some(&entry.path));
+    }
+
+    /// Close the selected folder, or move to the folder that contains a file
+    /// or an already closed folder.
+    pub fn collapse_selected(&mut self) {
+        let Some(entry) = self.visible.get(self.selected).cloned() else {
+            return;
+        };
+        if entry.is_dir && self.expanded.remove(&entry.path) {
+            self.rebuild_visible(Some(&entry.path));
+            return;
+        }
+        if entry.depth == 0 {
+            return;
+        }
+        let parent_depth = entry.depth - 1;
+        if let Some(index) = self.visible[..self.selected]
+            .iter()
+            .rposition(|candidate| candidate.depth == parent_depth)
+        {
+            self.selected = index;
+            self.ensure_visible();
+        }
+    }
+
     /// Expand a folder and every folder below it.
     pub fn expand_all(&mut self, path: &str) {
         let mut dirs = BTreeSet::new();
@@ -397,6 +441,62 @@ mod tests {
         assert!(!explorer.is_expanded("src"));
         assert!(explorer.is_expanded("lib"));
         assert!(explorer.is_expanded("lib/ui"));
+    }
+
+    #[test]
+    fn expanding_opens_one_level_and_then_steps_into_the_folder() {
+        let mut explorer = collapsed_explorer(&["src/ui/diff.rs", "src/main.rs", "README.md"]);
+        assert_eq!(labels(&explorer), vec!["src", "README.md"]);
+
+        explorer.expand_selected();
+        assert_eq!(labels(&explorer), vec!["src", "ui", "main.rs", "README.md"]);
+        assert!(explorer.is_expanded("src"));
+        assert!(!explorer.is_expanded("src/ui"));
+        assert_eq!(explorer.selected_entry().unwrap().path, "src");
+
+        explorer.expand_selected();
+        assert_eq!(explorer.selected_entry().unwrap().path, "src/ui");
+
+        explorer.expand_selected();
+        assert_eq!(
+            labels(&explorer),
+            vec!["src", "ui", "diff.rs", "main.rs", "README.md"]
+        );
+    }
+
+    #[test]
+    fn collapsing_moves_back_through_the_parent_folders() {
+        let mut explorer = collapsed_explorer(&["src/ui/diff.rs", "src/main.rs"]);
+        explorer.expand_all("src");
+        explorer.selected = explorer
+            .visible
+            .iter()
+            .position(|entry| entry.path == "src/ui/diff.rs")
+            .expect("diff.rs");
+
+        explorer.collapse_selected();
+        assert_eq!(explorer.selected_entry().unwrap().path, "src/ui");
+        assert!(explorer.is_expanded("src/ui"));
+
+        explorer.collapse_selected();
+        assert_eq!(explorer.selected_entry().unwrap().path, "src/ui");
+        assert!(!explorer.is_expanded("src/ui"));
+
+        explorer.collapse_selected();
+        assert_eq!(explorer.selected_entry().unwrap().path, "src");
+        assert!(explorer.is_expanded("src"));
+
+        explorer.collapse_selected();
+        assert_eq!(explorer.selected_entry().unwrap().path, "src");
+        assert!(!explorer.is_expanded("src"));
+    }
+
+    #[test]
+    fn right_on_a_file_leaves_the_selection_alone() {
+        let mut explorer = collapsed_explorer(&["README.md"]);
+        explorer.selected = 0;
+        explorer.expand_selected();
+        assert_eq!(explorer.selected_entry().unwrap().path, "README.md");
     }
 
     #[test]

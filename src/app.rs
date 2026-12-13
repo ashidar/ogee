@@ -25,6 +25,7 @@ use crate::git::graph::{CommitDetail, Graph};
 use crate::git::ops;
 use crate::git::patch::{self, Direction, HunkSelection};
 use crate::git::status::{self, Change, Status};
+use crate::image_preview::{ImagePreview, is_image_path};
 use crate::input::Input;
 use crate::search::{self, Search, SearchField, SearchRow};
 use crate::ui;
@@ -159,6 +160,7 @@ pub const ACTIVITY_WIDTH: u16 = 6;
 pub enum TabKind {
     Diff { group: Group, path: String },
     File { path: String },
+    Image { path: String },
     Commit { hash: String },
 }
 
@@ -196,6 +198,7 @@ pub struct Tab {
     pub kind: TabKind,
     pub preview: bool,
     pub file: Option<FileTab>,
+    pub image: Option<ImagePreview>,
 }
 
 impl Tab {
@@ -204,12 +207,13 @@ impl Tab {
             kind,
             preview,
             file: None,
+            image: None,
         }
     }
 
     pub fn title(&self, icons: IconStyle) -> String {
         let name = match &self.kind {
-            TabKind::Diff { path, .. } | TabKind::File { path } => {
+            TabKind::Diff { path, .. } | TabKind::File { path } | TabKind::Image { path } => {
                 path.rsplit_once('/').map(|(_, name)| name).unwrap_or(path)
             }
             TabKind::Commit { hash } => &hash[..hash.len().min(7)],
@@ -222,7 +226,9 @@ impl Tab {
                     format!("± {name}")
                 }
             }
-            TabKind::File { .. } => format!("{} {name}", ui::activity::files_icon(icons)),
+            TabKind::File { .. } | TabKind::Image { .. } => {
+                format!("{} {name}", ui::activity::files_icon(icons))
+            }
             TabKind::Commit { .. } => format!("{} {name}", ui::activity::branch_icon(icons)),
         };
         if self.file.as_ref().is_some_and(|file| file.dirty) {
@@ -832,6 +838,14 @@ impl App {
     }
 
     fn open_file_tab(&mut self, path: &str) {
+        if is_image_path(path) {
+            self.open_image_tab(path);
+        } else {
+            self.open_text_tab(path);
+        }
+    }
+
+    fn open_text_tab(&mut self, path: &str) {
         let kind = TabKind::File {
             path: path.to_string(),
         };
@@ -871,6 +885,28 @@ impl App {
             offset: 0,
             selection: None,
         });
+        self.tabs.push(tab);
+        let index = self.tabs.len() - 1;
+        self.activate_tab(index);
+    }
+
+    fn open_image_tab(&mut self, path: &str) {
+        let kind = TabKind::Image {
+            path: path.to_string(),
+        };
+        if let Some(index) = self.tabs.iter().position(|tab| tab.kind == kind) {
+            self.activate_tab(index);
+            return;
+        }
+        let preview = match ImagePreview::load(self.repo.root(), path) {
+            Ok(preview) => preview,
+            Err(err) => {
+                self.set_error(format!("failed to open {path}: {err:#}"));
+                return;
+            }
+        };
+        let mut tab = Tab::new(kind, false);
+        tab.image = Some(preview);
         self.tabs.push(tab);
         let index = self.tabs.len() - 1;
         self.activate_tab(index);
@@ -1128,6 +1164,12 @@ impl App {
                 self.commit_detail = None;
                 self.clear_diff();
             }
+            TabKind::Image { .. } => {
+                self.file_editing = false;
+                self.show_commit = false;
+                self.commit_detail = None;
+                self.clear_diff();
+            }
         }
     }
 
@@ -1181,6 +1223,19 @@ impl App {
                 self.load_commit(&hash);
             }
             TabKind::File { .. } => {}
+            TabKind::Image { path } => {
+                self.file_editing = false;
+                match ImagePreview::load(self.repo.root(), &path) {
+                    Ok(preview) => {
+                        if let Some(tab) = self.tabs.get_mut(index) {
+                            tab.image = Some(preview);
+                        }
+                    }
+                    Err(err) => {
+                        self.set_error(format!("failed to open {path}: {err:#}"));
+                    }
+                }
+            }
         }
     }
 
@@ -1272,6 +1327,12 @@ impl App {
             .and_then(|tab| tab.file.as_ref())
     }
 
+    pub fn active_image_tab(&self) -> Option<&ImagePreview> {
+        self.active_tab
+            .and_then(|index| self.tabs.get(index))
+            .and_then(|tab| tab.image.as_ref())
+    }
+
     fn open_explorer_entry(&mut self) {
         let Some(entry) = self.explorer.selected_entry().cloned() else {
             return;
@@ -1281,7 +1342,13 @@ impl App {
             self.focus = Focus::Changes;
         } else {
             self.open_file_tab(&entry.path);
-            self.focus = Focus::Diff;
+            let opened = self
+                .active_tab
+                .and_then(|index| self.tabs.get(index))
+                .is_some_and(|tab| tab_path(tab) == Some(entry.path.as_str()));
+            if opened {
+                self.focus = Focus::Diff;
+            }
         }
     }
 
@@ -1412,7 +1479,7 @@ impl App {
     fn rebase_tabs(&mut self, from: &str, to: &str) {
         for tab in &mut self.tabs {
             match &mut tab.kind {
-                TabKind::Diff { path, .. } | TabKind::File { path } => {
+                TabKind::Diff { path, .. } | TabKind::File { path } | TabKind::Image { path } => {
                     if let Some(next) = rebase_path(path, from, to) {
                         *path = next;
                     }
@@ -1423,6 +1490,11 @@ impl App {
                 && let Some(next) = rebase_path(&file.path, from, to)
             {
                 file.path = next;
+            }
+            if let Some(image) = tab.image.as_mut()
+                && let Some(next) = rebase_path(&image.path, from, to)
+            {
+                image.path = next;
             }
         }
     }
@@ -2230,7 +2302,8 @@ impl App {
                         }
                         Focus::Graph => self.focus = Focus::Diff,
                         Focus::Diff => {
-                            if self.active_file_tab().is_some() {
+                            if self.active_file_tab().is_some() || self.active_image_tab().is_some()
+                            {
                                 self.focus = Focus::Changes;
                             } else {
                                 self.editing = true;
@@ -2239,9 +2312,26 @@ impl App {
                     }
                 }
             }
-            KeyCode::Char('h') | KeyCode::Left => self.focus = Focus::Changes,
+            KeyCode::Char('h') | KeyCode::Left => {
+                if self.activity == Activity::Files && self.focus == Focus::Changes {
+                    self.explorer.collapse_selected();
+                } else {
+                    self.focus = Focus::Changes;
+                }
+            }
             KeyCode::Char('l') | KeyCode::Right => {
-                if self.active_tab.is_some() || self.diff.is_some() || self.diff_error.is_some() {
+                let directory_selected = self.activity == Activity::Files
+                    && self.focus == Focus::Changes
+                    && self
+                        .explorer
+                        .selected_entry()
+                        .is_some_and(|entry| entry.is_dir);
+                if directory_selected {
+                    self.explorer.expand_selected();
+                } else if self.active_tab.is_some()
+                    || self.diff.is_some()
+                    || self.diff_error.is_some()
+                {
                     self.focus = Focus::Diff;
                 }
             }
@@ -2252,6 +2342,8 @@ impl App {
                     self.open_explorer_entry();
                 } else if self.active_file_tab().is_some() {
                     self.file_editing = true;
+                } else if self.active_image_tab().is_some() {
+                    // Image previews are read-only.
                 } else if self.focus == Focus::Diff && self.diff_text_cursor.is_some() {
                     self.edit_diff_line();
                 }
@@ -2629,7 +2721,11 @@ impl App {
     }
 
     fn toggle_diff_selection(&mut self) {
-        if self.focus != Focus::Diff || self.show_commit || self.active_file_tab().is_some() {
+        if self.focus != Focus::Diff
+            || self.show_commit
+            || self.active_file_tab().is_some()
+            || self.active_image_tab().is_some()
+        {
             return;
         }
         if self.diff_anchor.is_some() {
@@ -2641,7 +2737,7 @@ impl App {
     }
 
     fn apply_diff_action(&mut self) {
-        if self.active_file_tab().is_some() {
+        if self.active_file_tab().is_some() || self.active_image_tab().is_some() {
             return;
         }
         let Some((group, change)) = self.current().cloned() else {
@@ -3715,6 +3811,9 @@ impl App {
                 self.selecting_file = true;
                 return;
             }
+            if self.active_image_tab().is_some() {
+                return;
+            }
             let side_hit = self
                 .hits
                 .diff_sides
@@ -3964,7 +4063,7 @@ fn entry_name(path: &str) -> &str {
 /// The working-tree path a tab is showing, if it has one.
 fn tab_path(tab: &Tab) -> Option<&str> {
     match &tab.kind {
-        TabKind::Diff { path, .. } | TabKind::File { path } => Some(path),
+        TabKind::Diff { path, .. } | TabKind::File { path } | TabKind::Image { path } => Some(path),
         TabKind::Commit { .. } => None,
     }
 }
@@ -4262,6 +4361,67 @@ mod tests {
             .map(|entry| entry.name.as_str())
             .collect();
         assert_eq!(names, vec!["src"]);
+    }
+
+    #[test]
+    fn opening_an_image_creates_a_preview_tab() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([200, 50, 10, 255]))
+            .save(dir.path().join("shot.png"))
+            .expect("png");
+
+        let mut app = plain_app(dir.path());
+        app.open_file_tab("shot.png");
+
+        assert!(app.active_file_tab().is_none());
+        assert!(app.toast.as_ref().is_none_or(|toast| !toast.error));
+        assert_eq!(
+            app.active_image_tab().map(|image| image.source_size()),
+            Some((4, 2))
+        );
+    }
+
+    #[test]
+    fn opening_a_broken_image_reports_failed_to_open() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("broken.png"), b"not a png").expect("file");
+
+        let mut app = plain_app(dir.path());
+        app.open_file_tab("broken.png");
+
+        assert!(app.active_tab.is_none());
+        let toast = app.toast.as_ref().expect("toast");
+        assert!(toast.error);
+        assert!(toast.text.contains("failed to open broken.png"));
+    }
+
+    #[test]
+    fn arrow_keys_expand_and_collapse_the_explorer_tree() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src/ui")).expect("mkdir");
+        std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").expect("file");
+        std::fs::write(dir.path().join("src/ui/diff.rs"), "fn diff() {}\n").expect("file");
+
+        let mut app = plain_app(dir.path());
+        let right = KeyEvent::new(KeyCode::Right, KeyModifiers::NONE);
+        let left = KeyEvent::new(KeyCode::Left, KeyModifiers::NONE);
+
+        app.on_key(right).expect("key");
+        assert!(app.explorer.is_expanded("src"));
+        assert!(!app.explorer.is_expanded("src/ui"));
+
+        // A second press steps into the folder instead of opening everything.
+        app.on_key(right).expect("key");
+        assert_eq!(app.explorer.selected_entry().unwrap().path, "src/ui");
+        app.on_key(right).expect("key");
+        assert!(app.explorer.is_expanded("src/ui"));
+
+        app.on_key(left).expect("key");
+        assert!(!app.explorer.is_expanded("src/ui"));
+        assert_eq!(app.explorer.selected_entry().unwrap().path, "src/ui");
+
+        app.on_key(left).expect("key");
+        assert_eq!(app.explorer.selected_entry().unwrap().path, "src");
     }
 
     #[test]

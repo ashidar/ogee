@@ -14,8 +14,8 @@ keyboard. The command is `og`.
   working tree.
 - **Search** — find text across the working tree with include/exclude globs and
   replace every match.
-- **Editor** — edit and save files in place, with syntax highlighting and line
-  numbers.
+- **Editor** — edit and save files in place, with syntax highlighting, line
+  numbers and read-only previews for images.
 - **Source Control** — review changes, read diffs, stage files, hunks or lines,
   and commit.
 
@@ -88,6 +88,7 @@ opening a folder starts in the file tree.
 | --- | --- |
 | `j` / `k` | move through the file tree |
 | `g` / `G`, `Home` / `End` | first / last |
+| `h` / `l`, `←` / `→` | collapse a folder / expand it one level; `→` on an open folder steps into it, `←` on a file moves to its parent folder |
 | `enter`, `space` | open the selected file or toggle a folder |
 | hover a row | show ⊞ expand-all / ⊟ collapse-all (folders), ⧉ copy name, ✎ rename and ✕ delete icons |
 | `tab` | switch between the file tree / change list and the editor |
@@ -221,6 +222,12 @@ Open files are syntax-highlighted for Rust, Markdown, TOML, JSON, YAML, Python,
 JavaScript/TypeScript, shell scripts, C/C++ and Go, with logical line numbers in
 a gutter next to the text. Files larger than 256 KiB are shown as plain text so
 editing stays responsive, and files larger than 2 MiB are not opened.
+
+Image files (PNG, JPEG, GIF, WebP, BMP, ICO and TIFF) open as a read-only
+preview instead of the text editor. The picture is scaled to fit the editor,
+centred, and drawn with upper-half block characters, so it works in any
+truecolor terminal without a graphics protocol. The toolbar shows the source
+dimensions.
 
 Selecting a line in a diff and pressing `Enter` opens the working-tree file at
 that line, so reviewing a change and fixing it are one step apart.
