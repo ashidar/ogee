@@ -1,6 +1,6 @@
 [package]
 name = "ongit"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Terminal UI for the git Source Control workflow: review, stage, commit, browse history and edit files"
