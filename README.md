@@ -409,6 +409,23 @@ git tag v1.2.0
 git push origin main --tags
 ```
 
+For a one-command release, `scripts/release.sh` does the same steps and then
+publishes to crates.io. It checks the tree, runs fmt/clippy/test, bumps
+`Cargo.toml` and `Cargo.lock`, turns the `Unreleased` changelog section into the
+new version, commits and tags, pushes the branch and tag, and runs
+`cargo publish`:
+
+```sh
+scripts/release.sh              # choose patch/minor/major interactively
+scripts/release.sh 1.3.0        # explicit version, for scripts or CI
+scripts/release.sh --dry-run
+```
+
+`--skip-checks`, `--skip-publish`, `--no-changelog`, `--watch` and `--branch`
+adjust the run. If a step fails, the script keeps a log and prints the commands
+to run by hand, such as `gh auth setup-git` for git authentication or
+`cargo login` for crates.io.
+
 GitHub Actions (`.github/workflows/release.yml`) then:
 
 - builds `aarch64-apple-darwin` and `x86_64-apple-darwin` and `lipo`s them into

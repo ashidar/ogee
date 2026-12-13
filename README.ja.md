@@ -394,6 +394,21 @@ git tag v1.2.0
 git push origin main --tags
 ```
 
+1 コマンドでリリースするには `scripts/release.sh` を使います。作業ツリーの確認、
+fmt／clippy／test の実行、`Cargo.toml` と `Cargo.lock` の更新、`Unreleased` の
+変更履歴を新しいバージョンに変換、コミットとタグ付け、ブランチとタグの push、
+`cargo publish` までをまとめて行います:
+
+```sh
+scripts/release.sh              # patch／minor／major を対話式で選択
+scripts/release.sh 1.3.0        # バージョンを明示（スクリプトや CI 向け）
+scripts/release.sh --dry-run
+```
+
+`--skip-checks`、`--skip-publish`、`--no-changelog`、`--watch`、`--branch` で動作を
+調整できます。途中で失敗した場合はログを保存し、git 認証なら `gh auth setup-git`、
+crates.io なら `cargo login` など、手動で実行するコマンドを表示します。
+
 その後 GitHub Actions（`.github/workflows/release.yml`）が次を行います:
 
 - `aarch64-apple-darwin` と `x86_64-apple-darwin` をビルドし、`lipo` で universal
