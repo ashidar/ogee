@@ -1353,6 +1353,15 @@ impl App {
         self.hover_search_row = None;
         self.hover_search_button = None;
         self.hover_search_menu = None;
+        // Source Control previews the selected change, but an editor or image
+        // tab the user already has open keeps the pane.
+        if activity == Activity::Git
+            && !self.show_commit
+            && self.active_file_tab().is_none()
+            && self.active_image_tab().is_none()
+        {
+            self.preview_current_change();
+        }
     }
 
     pub fn active_file_tab(&self) -> Option<&FileTab> {
@@ -4730,5 +4739,56 @@ mod selection_tests {
 
         let right = selected_diff_lines(&diff, DiffSide::Right, (0, 0), (0, 3));
         assert_eq!(right, vec!["same", "new", "tail"]);
+    }
+
+    fn git_command(dir: &Path, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@e"])
+            .args(args)
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn repo_app(dir: &Path) -> App {
+        let repo = crate::git::Repo::discover(dir).expect("repo");
+        let config = Config {
+            watch: false,
+            ..Config::default()
+        };
+        App::new(repo, config).expect("app")
+    }
+
+    #[test]
+    fn switching_to_source_control_previews_the_selected_change() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "one\n").expect("write");
+        git_command(dir.path(), &["init", "-q", "."]);
+        git_command(dir.path(), &["add", "-A"]);
+        git_command(dir.path(), &["commit", "-qm", "init"]);
+        std::fs::write(dir.path().join("a.txt"), "two\n").expect("write");
+
+        let mut app = repo_app(dir.path());
+        app.set_activity(Activity::Git);
+
+        assert_eq!(
+            app.current().map(|(_, change)| change.path.as_str()),
+            Some("a.txt")
+        );
+        let tab = app
+            .active_tab
+            .and_then(|index| app.tabs.get(index))
+            .expect("a preview tab");
+        assert!(matches!(&tab.kind, TabKind::Diff { path, .. } if path == "a.txt"));
+        assert_eq!(
+            app.diff.as_ref().map(|diff| diff.path.as_str()),
+            Some("a.txt")
+        );
     }
 }
