@@ -2299,6 +2299,16 @@ impl App {
             }
         }
 
+        // Letter shortcuts are unmodified. A Control or Alt chord that reaches
+        // this point (Ctrl+P, Ctrl+F, Ctrl+U, ...) must not pull, fetch,
+        // unstage or discard anything.
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return Ok(());
+        }
+
         match key.code {
             KeyCode::Char('q') => self.request_quit(),
             KeyCode::Char('?') => {
@@ -2384,6 +2394,9 @@ impl App {
                 } else if self.activity == Activity::Files && self.focus == Focus::Changes {
                     self.open_explorer_entry();
                 } else if self.active_file_tab().is_some() {
+                    // Editing draws the caret only while the diff pane has
+                    // focus, so move focus there too.
+                    self.focus = Focus::Diff;
                     self.file_editing = true;
                 } else if self.active_image_tab().is_some() {
                     // Image previews are read-only.
@@ -3219,7 +3232,7 @@ impl App {
     }
 
     pub fn on_mouse(&mut self, mouse: MouseEvent) {
-        if self.rename.is_some() {
+        if self.rename.is_some() || self.confirm.is_some() || self.overlay.is_some() {
             return;
         }
         let position = Position::new(mouse.column, mouse.row);
@@ -3710,11 +3723,13 @@ impl App {
         if self.hits.title_help.contains(position) {
             self.overlay = Some(Overlay::Help);
             self.overlay_offset = 0;
+            self.editing = false;
             return;
         }
         if self.hits.menu_button.contains(position) {
             self.menu_open = true;
             self.menu_cursor = 0;
+            self.editing = false;
             return;
         }
 
@@ -3725,6 +3740,7 @@ impl App {
             self.commit_options_open = true;
             self.commit_options_cursor = 0;
             self.menu_open = false;
+            self.editing = false;
             return;
         }
         if self.hits.commit_button.contains(position) {
