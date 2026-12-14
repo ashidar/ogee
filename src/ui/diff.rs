@@ -1023,12 +1023,14 @@ pub(crate) fn expand_tabs(text: &str) -> String {
     let mut column = 0usize;
     for ch in text.chars() {
         if ch == '\t' {
-            let spaces = 4 - column % 4;
+            let spaces = crate::input::TAB_WIDTH - column % crate::input::TAB_WIDTH;
             out.extend(std::iter::repeat_n(' ', spaces));
             column += spaces;
         } else {
             out.push(ch);
-            column += 1;
+            // A wide character advances two terminal columns, so a following
+            // tab must line up with where the text really ends.
+            column += UnicodeWidthChar::width(ch).unwrap_or(0).max(1);
         }
     }
     out

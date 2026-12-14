@@ -2,6 +2,20 @@
 
 use unicode_width::UnicodeWidthChar;
 
+/// Width of a tab stop in the editor. `Tab` inserts this many spaces and the
+/// file viewer draws a tab as the spaces it occupies, because ratatui drops
+/// control characters from spans.
+pub const TAB_WIDTH: usize = 4;
+
+/// Display width of `ch` when it starts at display column `column`.
+fn display_width(ch: char, column: usize) -> usize {
+    match ch {
+        '\n' => 0,
+        '\t' => TAB_WIDTH - column % TAB_WIDTH,
+        _ => UnicodeWidthChar::width(ch).unwrap_or(0).max(1),
+    }
+}
+
 /// One display line produced by wrapping the buffer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VisualLine {
@@ -139,22 +153,23 @@ impl Input {
         let mut logical_base = 0usize;
 
         for (index, ch) in self.chars.iter().enumerate() {
-            let char_width = if *ch == '\n' {
-                0
-            } else {
-                UnicodeWidthChar::width(*ch).unwrap_or(0).max(1)
-            };
-            if *ch != '\n'
-                && column + char_width > width
-                && !lines.last().is_some_and(|line| line.chars.is_empty())
-            {
-                lines.push(VisualLine {
-                    chars: Vec::new(),
-                    logical,
-                    start: index - logical_base,
-                    index,
-                });
-                column = 0;
+            let mut char_width = 0usize;
+            if *ch != '\n' {
+                // Tabs depend on the column, and a wrap resets it, so measure
+                // again after starting a new visual line.
+                char_width = display_width(*ch, column);
+                if column + char_width > width
+                    && !lines.last().is_some_and(|line| line.chars.is_empty())
+                {
+                    lines.push(VisualLine {
+                        chars: Vec::new(),
+                        logical,
+                        start: index - logical_base,
+                        index,
+                    });
+                    column = 0;
+                    char_width = display_width(*ch, column);
+                }
             }
             if index == self.cursor {
                 cursor_position = (lines.len() - 1, column);
@@ -196,14 +211,14 @@ impl Input {
         let mut col = 0usize;
 
         for ch in &self.chars {
-            let char_width = if *ch == '\n' {
-                0
-            } else {
-                UnicodeWidthChar::width(*ch).unwrap_or(0).max(1)
-            };
-            if *ch != '\n' && col + char_width > width && col > 0 {
-                line += 1;
-                col = 0;
+            let mut char_width = 0usize;
+            if *ch != '\n' {
+                char_width = display_width(*ch, col);
+                if col + char_width > width && col > 0 {
+                    line += 1;
+                    col = 0;
+                    char_width = display_width(*ch, col);
+                }
             }
             positions.push((line, col));
             if *ch == '\n' {
@@ -411,5 +426,18 @@ mod tests {
         assert_eq!(input.cursor_position(), (1, 0));
         input.goto_line(99);
         assert_eq!(input.cursor_position(), (2, 0));
+    }
+
+    #[test]
+    fn tabs_take_the_width_of_a_tab_stop() {
+        let mut input = Input::default();
+        input.set("\tx");
+        let (lines, (row, column)) = input.layout(80);
+        assert_eq!(lines[0], vec!['\t', 'x']);
+        assert_eq!((row, column), (0, TAB_WIDTH + 1));
+
+        // Clicking at the first column after the tab lands on `x`.
+        input.move_to_visual(80, 0, TAB_WIDTH);
+        assert_eq!(input.cursor(), 1);
     }
 }

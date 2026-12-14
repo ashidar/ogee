@@ -5,9 +5,10 @@ use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
+use unicode_width::UnicodeWidthChar;
 
 use crate::app::{App, FileTab, Focus};
-use crate::input::VisualLine;
+use crate::input::{TAB_WIDTH, VisualLine};
 use crate::syntax::{Highlighter, Language, TokenKind};
 use crate::ui::{right_align, theme::Theme};
 
@@ -86,12 +87,14 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     );
 
     if app.file_editing && app.focus == Focus::Diff && app.confirm.is_none() {
-        let row = cursor_row.saturating_sub(offset);
-        if row < height {
-            frame.set_cursor_position(Position::new(
-                text_area.x + cursor_column as u16,
-                text_area.y + row as u16,
-            ));
+        // The caret may be scrolled out of view while the text is being read.
+        if cursor_row >= offset && cursor_row < offset + height {
+            let row = cursor_row - offset;
+            // A caret at the end of a line that fills the pane would land one
+            // cell outside it; keep it on the last cell instead.
+            let x = (text_area.x + cursor_column as u16)
+                .min(text_area.x + text_area.width.saturating_sub(1));
+            frame.set_cursor_position(Position::new(x, text_area.y + row as u16));
         }
     }
 }
@@ -182,6 +185,7 @@ fn render_lines(
             let mut run = String::new();
             let mut run_kind = TokenKind::Plain;
             let mut run_selected = false;
+            let mut column = 0usize;
             for (position, ch) in line.chars.iter().enumerate() {
                 let kind = styles
                     .and_then(|chars| chars.get(line.start + position))
@@ -197,7 +201,16 @@ fn render_lines(
                 }
                 run_kind = kind;
                 run_selected = selected;
-                run.push(*ch);
+                // ratatui drops control characters, so draw a tab as the spaces
+                // it occupies; `Input` counts the same width for the caret.
+                if *ch == '\t' {
+                    let width = TAB_WIDTH - column % TAB_WIDTH;
+                    run.extend(std::iter::repeat_n(' ', width));
+                    column += width;
+                } else {
+                    run.push(*ch);
+                    column += UnicodeWidthChar::width(*ch).unwrap_or(0).max(1);
+                }
             }
             if !run.is_empty() {
                 spans.push(Span::styled(
@@ -372,5 +385,21 @@ mod tests {
         assert!(selected > 0);
         assert_eq!(rows[0].spans[0].style.bg, Some(theme.text_selection));
         assert_eq!(rows[1].spans[0].style.bg, Some(theme.text_selection));
+    }
+
+    #[test]
+    fn tabs_are_drawn_as_the_spaces_they_occupy() {
+        // ratatui drops `\t` from spans, so the renderer has to expand it or
+        // the indentation disappears from every tab-indented file.
+        let file = file("main.go", "\tfn main() {}");
+        let (lines, _) = file.input.layout_with_source(80);
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let text: String = rows[0]
+            .spans
+            .iter()
+            .flat_map(|span| span.content.chars())
+            .collect();
+        assert_eq!(text, format!("{}fn main() {{}}", " ".repeat(TAB_WIDTH)));
     }
 }
