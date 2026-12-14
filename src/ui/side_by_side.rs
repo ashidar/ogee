@@ -401,6 +401,14 @@ fn cell(
                     Span::styled("  ", Style::default().fg(foreground).bg(background)),
                 ]
             };
+            // A single wide glyph can be wider than the cell (a CJK character
+            // in a one-column pane); drop it instead of pushing the divider to
+            // the right.
+            let mut chunk = chunk;
+            while prefix_width + UnicodeWidthStr::width(chunk.as_str()) > width && !chunk.is_empty()
+            {
+                chunk.pop();
+            }
             let used = prefix_width + UnicodeWidthStr::width(chunk.as_str());
             spans.push(Span::styled(
                 chunk,
@@ -774,5 +782,30 @@ mod tests {
         let rendered = row_text(&rows[1]);
         let (left, _) = rendered.split_once('│').expect("divider");
         assert_eq!(UnicodeWidthStr::width(left), 9);
+    }
+
+    #[test]
+    fn a_wide_glyph_in_a_one_column_cell_does_not_widen_it() {
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let line = line(LineKind::Del, "日");
+        // width 9 leaves one column after the 8-column prefix; the glyph is
+        // two columns wide and must be dropped rather than overflow the cell.
+        let rows = cell(
+            Some(&line),
+            Side::Left,
+            9,
+            3,
+            &theme,
+            None,
+            false,
+            false,
+            true,
+        );
+        let width: usize = rows
+            .iter()
+            .flatten()
+            .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+            .sum();
+        assert_eq!(width, 9);
     }
 }

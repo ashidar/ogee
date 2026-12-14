@@ -213,10 +213,18 @@ fn file_row(
     } else {
         Vec::new()
     };
+    let used = span_width(&spans);
+    // Drop the hover actions when the row is already wider than the list: the
+    // glyphs would be clipped, but their click targets would still sit on top
+    // of the path text.
+    let actions = if used + actions.len() * 2 + 2 > width {
+        Vec::new()
+    } else {
+        actions
+    };
     let action_width = actions.len() * 2;
 
     // Right-align the status letter, leaving room for hover actions.
-    let used = span_width(&spans);
     let padding = width.saturating_sub(used + action_width + 2);
     spans.push(Span::raw(" ".repeat(padding)));
 
