@@ -539,7 +539,7 @@ fn find_in_text_cancellable(
         let mut checked = 0usize;
         while index + query.len() <= chars.len() {
             checked += 1;
-            if checked % 2_048 == 0 && cancelled(cancel) {
+            if checked.is_multiple_of(2_048) && cancelled(cancel) {
                 return matches;
             }
             let hit = chars[index..index + query.len()]

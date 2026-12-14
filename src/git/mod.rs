@@ -164,13 +164,12 @@ impl Repo {
             .stderr(Stdio::piped())
             .spawn()
             .with_context(|| format!("failed to run `git {}`", args.join(" ")))?;
-        if let Some(mut pipe) = child.stdin.take() {
-            if let Err(err) = pipe.write_all(stdin)
-                && err.kind() != std::io::ErrorKind::BrokenPipe
-            {
-                return Err(err)
-                    .with_context(|| format!("failed to write to `git {}`", args.join(" ")));
-            }
+        if let Some(mut pipe) = child.stdin.take()
+            && let Err(err) = pipe.write_all(stdin)
+            && err.kind() != std::io::ErrorKind::BrokenPipe
+        {
+            return Err(err)
+                .with_context(|| format!("failed to write to `git {}`", args.join(" ")));
         }
         let output = child
             .wait_with_output()

@@ -35,7 +35,7 @@ macOS は Homebrew tap で配布しています:
 brew install ashidar/tap/ongit
 ```
 
-Rust 1.85 以降の toolchain があればどのプラットフォームでも:
+Rust 1.88 以降の toolchain があればどのプラットフォームでも:
 
 ```sh
 cargo install ongit

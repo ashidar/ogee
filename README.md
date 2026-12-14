@@ -36,7 +36,7 @@ macOS, through the project's Homebrew tap:
 brew install ashidar/tap/ongit
 ```
 
-Any platform with Rust 1.85 or newer:
+Any platform with Rust 1.88 or newer:
 
 ```sh
 cargo install ongit
