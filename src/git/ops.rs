@@ -27,23 +27,31 @@ pub fn stage_all(repo: &Repo) -> Result<()> {
     run(repo, &["add", "-A"])
 }
 
-pub fn unstage(repo: &Repo, path: &str) -> Result<()> {
+pub fn unstage(repo: &Repo, change: &Change) -> Result<()> {
+    let mut args: Vec<&str> = Vec::with_capacity(6);
     if has_head(repo) {
-        run(repo, &["restore", "--staged", "--", path])
+        args.extend(["restore", "--staged", "--"]);
     } else {
         // Before the first commit there is no HEAD to restore from.
-        run(repo, &["rm", "--cached", "--quiet", "--", path])
+        args.extend(["rm", "--cached", "--quiet", "--"]);
     }
+    args.push(&change.path);
+    // A staged rename also carries the deletion of the old path; leaving it
+    // out would commit a removal without its replacement. A copy has no such
+    // deletion, and unstaging its source could drop unrelated staged changes.
+    if change.kind == Kind::Rename
+        && let Some(orig_path) = change.orig_path.as_deref()
+    {
+        args.push(orig_path);
+    }
+    run(repo, &args)
 }
 
 pub fn unstage_all(repo: &Repo) -> Result<()> {
     if has_head(repo) {
         run(repo, &["restore", "--staged", "--", "."])
     } else {
-        run(
-            repo,
-            &["rm", "--cached", "--recursive", "--quiet", "--", "."],
-        )
+        run(repo, &["rm", "--cached", "-r", "--quiet", "--", "."])
     }
 }
 

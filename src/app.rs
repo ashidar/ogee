@@ -2624,7 +2624,7 @@ impl App {
         let result = if stage {
             ops::stage(&self.repo, &change.path)
         } else {
-            ops::unstage(&self.repo, &change.path)
+            ops::unstage(&self.repo, change)
         };
         match result {
             Ok(()) => {
@@ -2776,7 +2776,7 @@ impl App {
         if change.kind == status::Kind::Untracked {
             let result = match direction {
                 Direction::Stage => ops::stage(&self.repo, &change.path),
-                _ => ops::unstage(&self.repo, &change.path),
+                _ => ops::unstage(&self.repo, change),
             };
             match result {
                 Ok(()) => {
@@ -2797,7 +2797,7 @@ impl App {
             // the whole file instead.
             let result = match direction {
                 Direction::Stage => ops::stage(&self.repo, &change.path),
-                Direction::Unstage => ops::unstage(&self.repo, &change.path),
+                Direction::Unstage => ops::unstage(&self.repo, change),
                 Direction::Discard => ops::discard(&self.repo, change),
             };
             match result {

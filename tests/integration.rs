@@ -287,7 +287,7 @@ fn stage_and_unstage_file_moves_between_groups() {
     assert!(change.is_staged());
     assert!(!change.is_unstaged());
 
-    ops::unstage(&repo, &change.path).expect("unstage");
+    ops::unstage(&repo, change).expect("unstage");
     let unstaged = Status::load(&repo).expect("status");
     let change = unstaged
         .entries
@@ -308,7 +308,12 @@ fn unstage_works_before_the_first_commit() {
     let status = Status::load(&repo).expect("status");
     assert_eq!(status.staged().count(), 1);
 
-    ops::unstage(&repo, "new.txt").expect("unstage");
+    let change = status
+        .entries
+        .iter()
+        .find(|c| c.path == "new.txt")
+        .expect("entry");
+    ops::unstage(&repo, change).expect("unstage");
     let status = Status::load(&repo).expect("status");
     assert_eq!(status.staged().count(), 0);
     assert!(status.entries.iter().any(|c| c.kind == Kind::Untracked));
@@ -839,4 +844,58 @@ fn partial_staging_keeps_a_missing_final_newline() {
         .read(&["cat-file", "-p", ":file.txt"])
         .expect("index blob");
     assert_eq!(String::from_utf8_lossy(&blob), "a\nb");
+}
+
+#[test]
+fn unstage_restores_a_staged_rename() {
+    let fixture = Fixture::new();
+    fixture.write("old.txt", "x\n");
+    fixture.commit("initial");
+    fixture.git(&["mv", "old.txt", "new.txt"]);
+
+    let repo = fixture.repo();
+    let change = Status::load(&repo)
+        .expect("status")
+        .entries
+        .into_iter()
+        .find(|change| change.path == "new.txt")
+        .expect("entry");
+    assert_eq!(change.kind, Kind::Rename);
+    assert_eq!(change.orig_path.as_deref(), Some("old.txt"));
+
+    ops::unstage(&repo, &change).expect("unstage");
+
+    let status = Status::load(&repo).expect("status");
+    assert_eq!(
+        status.staged().count(),
+        0,
+        "the deletion must be unstaged too"
+    );
+    assert!(
+        status
+            .entries
+            .iter()
+            .any(|change| change.path == "old.txt" && !change.is_staged()),
+        "old.txt should be an unstaged deletion, not a staged one"
+    );
+}
+
+#[test]
+fn unstage_all_works_before_the_first_commit() {
+    let fixture = Fixture::new();
+    fixture.write("a.txt", "a\n");
+    fixture.write("sub/b.txt", "b\n");
+    fixture.git(&["add", "-A"]);
+
+    let repo = fixture.repo();
+    assert_eq!(Status::load(&repo).expect("status").staged().count(), 2);
+    ops::unstage_all(&repo).expect("unstage all");
+    let status = Status::load(&repo).expect("status");
+    assert_eq!(status.staged().count(), 0);
+    assert!(
+        status
+            .entries
+            .iter()
+            .all(|change| change.kind == Kind::Untracked)
+    );
 }
