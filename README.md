@@ -418,13 +418,17 @@ new version, commits and tags, pushes the branch and tag, and runs
 ```sh
 scripts/release.sh              # choose patch/minor/major interactively
 scripts/release.sh 1.3.0        # explicit version, for scripts or CI
+scripts/release.sh --status     # check the latest release without releasing
 scripts/release.sh --dry-run
 ```
 
-`--skip-checks`, `--skip-publish`, `--no-changelog`, `--watch` and `--branch`
-adjust the run. If a step fails, the script keeps a log and prints the commands
-to run by hand, such as `gh auth setup-git` for git authentication or
-`cargo login` for crates.io.
+The script follows the release workflow by default and ends with the state of
+the workflow, the GitHub release and the Homebrew tap, so the run says whether
+the release actually finished. `--status [version]` prints the same state for a
+release that already ran. `--skip-checks`, `--skip-publish`,
+`--no-changelog`, `--no-watch` and `--branch` adjust the run. If a step fails,
+the script keeps a log and prints the commands to run by hand, such as
+`gh auth setup-git` for git authentication or `cargo login` for crates.io.
 
 GitHub Actions (`.github/workflows/release.yml`) then:
 

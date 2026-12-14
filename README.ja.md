@@ -402,12 +402,17 @@ fmt／clippy／test の実行、`Cargo.toml` と `Cargo.lock` の更新、`Unrel
 ```sh
 scripts/release.sh              # patch／minor／major を対話式で選択
 scripts/release.sh 1.3.0        # バージョンを明示（スクリプトや CI 向け）
+scripts/release.sh --status     # リリースせずに最新リリースの状態を確認
 scripts/release.sh --dry-run
 ```
 
-`--skip-checks`、`--skip-publish`、`--no-changelog`、`--watch`、`--branch` で動作を
-調整できます。途中で失敗した場合はログを保存し、git 認証なら `gh auth setup-git`、
-crates.io なら `cargo login` など、手動で実行するコマンドを表示します。
+スクリプトはデフォルトでリリースワークフローを追跡し、最後にワークフロー、
+GitHub Release、Homebrew tap の状態を表示するので、リリースが完了したかどうか
+その場で分かります。`--status [version]` は既存リリースについて同じ状態を表示
+します。`--skip-checks`、`--skip-publish`、`--no-changelog`、`--no-watch`、
+`--branch` で動作を調整できます。途中で失敗した場合はログを保存し、git 認証なら
+`gh auth setup-git`、crates.io なら `cargo login` など、手動で実行するコマンドを
+表示します。
 
 その後 GitHub Actions（`.github/workflows/release.yml`）が次を行います:
 
