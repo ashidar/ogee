@@ -5,6 +5,15 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Fixed
+
+- `og` exits and restores the terminal when the terminal disappears (a closed
+  pty master or a dropped SSH session) instead of spinning on one CPU core
+  forever inside crossterm's event reader. `SIGHUP` is handled even when it was
+  inherited as ignored, and a watchdog covers hangups that never send a signal.
+
 ## [1.2.1] - 2026-12-13
 
 ### Added

@@ -10,6 +10,9 @@ use ongit::app;
 use ongit::config::Config;
 use ongit::git::Repo;
 
+// Process-level startup concern, so it stays out of the library's public API.
+mod terminal_guard;
+
 /// Terminal UI for staging, reviewing and committing git changes.
 #[derive(Debug, Parser)]
 #[command(name = "og", version, about, long_about = None)]
@@ -27,6 +30,10 @@ fn main() -> anyhow::Result<()> {
             .with_context(|| format!("failed to open {}", args.path.display()))?,
     };
     let config = Config::load();
+
+    // Installed before raw mode so the guard saves the terminal state it has to
+    // restore if the tty goes away (crossterm can hang in `event::poll`).
+    terminal_guard::install();
 
     let mut terminal = ratatui::init();
 
