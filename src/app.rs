@@ -694,6 +694,8 @@ impl App {
                 }
                 self.reload_graph();
                 self.reload_active_view();
+                self.cursor = self.cursor.min(self.items.len().saturating_sub(1));
+                self.sync_cursor_with_active_tab();
                 if self.activity == Activity::Search && !self.search.query.is_empty() {
                     self.search_pending = true;
                     self.search_last_edit = Instant::now();
@@ -757,10 +759,16 @@ impl App {
         self.diff_rows.clear();
         self.diff_cursor = 0;
         self.diff_anchor = None;
+        self.clear_diff_text_cursor();
+        self.diff_offset = 0;
+    }
+
+    /// Drop the mouse text selection. It belongs to the row it started on, so
+    /// a cursor move would otherwise leave `Enter` and `Ctrl+C` on the old line.
+    fn clear_diff_text_cursor(&mut self) {
         self.diff_text_anchor = None;
         self.diff_text_cursor = None;
         self.selecting_diff_text = false;
-        self.diff_offset = 0;
     }
 
     fn reload_diff_for(&mut self, group: Group, path: &str) {
@@ -1246,6 +1254,32 @@ impl App {
         if let Some((group, change)) = self.current().cloned() {
             self.open_diff_tab(group, &change.path, true);
         }
+    }
+
+    /// Keep the list cursor on the diff that is on screen. Committing or a
+    /// filesystem refresh can renumber the list while a diff tab stays open,
+    /// which used to leave `d` and `space` acting on a different file.
+    fn sync_cursor_with_active_tab(&mut self) {
+        if self.activity != Activity::Git || self.show_commit {
+            return;
+        }
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let Some(TabKind::Diff { path, .. }) = self.tabs.get(index).map(|tab| tab.kind.clone())
+        else {
+            return;
+        };
+        if let Some(position) = self
+            .items
+            .iter()
+            .position(|(_, change)| change.path == path)
+        {
+            self.cursor = position;
+            self.ensure_cursor_visible();
+            return;
+        }
+        self.preview_current_change();
     }
 
     fn close_tab(&mut self, index: usize) {
@@ -2756,6 +2790,9 @@ impl App {
     }
 
     fn apply_diff_discard(&mut self) {
+        if self.active_file_tab().is_some() || self.active_image_tab().is_some() {
+            return;
+        }
         let Some((group, change)) = self.current().cloned() else {
             return;
         };
@@ -2764,6 +2801,12 @@ impl App {
             return;
         }
         if change.kind == status::Kind::Untracked {
+            self.confirm = Some(Confirm::Discard(change));
+            return;
+        }
+        // A binary or mode-only change has no hunk to select, so the fallback
+        // discards the whole file at once; ask first, like the list does.
+        if self.diff_selection().is_none() {
             self.confirm = Some(Confirm::Discard(change));
             return;
         }
@@ -2972,6 +3015,7 @@ impl App {
                 let max = self.diff_rows.len() - 1;
                 self.diff_cursor =
                     (self.diff_cursor as isize + delta).clamp(0, max as isize) as usize;
+                self.clear_diff_text_cursor();
             }
             Focus::Graph => self.move_graph(delta),
             Focus::Changes => {
@@ -3029,6 +3073,7 @@ impl App {
                 }
                 if !self.diff_rows.is_empty() {
                     self.diff_cursor = if last { self.diff_rows.len() - 1 } else { 0 };
+                    self.clear_diff_text_cursor();
                 }
             }
             Focus::Changes => {
