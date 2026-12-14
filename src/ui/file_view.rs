@@ -51,7 +51,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let (lines, (cursor_row, cursor_column)) = file.input.layout_with_source(text_width);
     let height = body.height as usize;
     let mut offset = file.offset;
-    if app.file_editing && app.focus == Focus::Diff {
+    if app.file_editing && app.focus == Focus::Diff && !file.scroll_hold {
         if cursor_row < offset {
             offset = cursor_row;
         } else if cursor_row >= offset + height {
@@ -285,6 +285,7 @@ mod tests {
             dirty: false,
             offset: 0,
             selection: None,
+            scroll_hold: false,
         }
     }
 

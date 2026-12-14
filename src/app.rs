@@ -173,6 +173,9 @@ pub struct FileTab {
     pub offset: usize,
     /// Character offset where a text selection started, if one is active.
     pub selection: Option<usize>,
+    /// Set while the mouse wheel has scrolled the text, so the caret does not
+    /// pull the view back until the next edit.
+    pub scroll_hold: bool,
 }
 
 impl FileTab {
@@ -892,6 +895,7 @@ impl App {
             dirty: false,
             offset: 0,
             selection: None,
+            scroll_hold: false,
         });
         self.tabs.push(tab);
         let index = self.tabs.len() - 1;
@@ -2029,6 +2033,8 @@ impl App {
             self.file_editing = false;
             return Ok(());
         };
+        // Any key press brings the view back to the caret after a wheel scroll.
+        file.scroll_hold = false;
 
         let movement = matches!(
             key.code,
@@ -3029,6 +3035,9 @@ impl App {
                     } else {
                         file.offset = file.offset.saturating_sub(delta.unsigned_abs());
                     }
+                    // Keep the view where the wheel put it instead of snapping
+                    // back to the caret on the next frame.
+                    file.scroll_hold = true;
                     return;
                 }
                 if self.diff_rows.is_empty() {
