@@ -5,6 +5,51 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Fixed
+
+- Git commands treat file names literally. Names containing `*`, `?` or `[` no
+  longer stage or discard other files that match the pattern, and a name
+  starting with `:` is no longer read as pathspec magic.
+- Partial staging, unstaging and discarding work for file names with non-ASCII
+  characters, quotes or backslashes; git C-quotes those paths in diff headers
+  and the parser decoded them incorrectly.
+- Selecting some lines of a file without a trailing newline stages the whole
+  hunk instead of writing concatenated lines to the index.
+- Unstaging a rename also removes the staged deletion of the original path.
+- "Unstage all" works before the first commit (`git rm` has no `--recursive`
+  option; `-r` is the right one).
+- Moving an untracked file to the Trash copies it when the Trash is on another
+  file system, instead of deleting it outright.
+- Search and Replace skip symbolic links, so they cannot read or rewrite files
+  outside the repository.
+- The editor renders tab indentation and puts the caret on the right cell in
+  tab-indented files.
+- A TOML table header indented with full-width spaces no longer makes the
+  highlighter panic.
+- Confirmation dialogs are sized to their contents, so their key hint is
+  visible on a short terminal, and they block mouse clicks behind them.
+- Help and the git command log can be scrolled to the end on a narrow terminal.
+- Regex searches that match at a line start or on an empty line (`^`, `\b`,
+  `^\s*$`) report their matches instead of "no results".
+- Committing keeps the list cursor on the diff that is on screen, so `d` and
+  `space` no longer act on a different file.
+- Control and Alt chords no longer fall through to the plain-letter shortcuts;
+  `Ctrl+P` used to start a pull.
+- Switching to Source Control previews the selected change, without taking the
+  pane from an open editor tab.
+- Case-insensitive literal searches fold case the same way as regular
+  expressions (final sigma, the Kelvin sign), and regex matches on long lines
+  jump to the right column.
+- The mouse wheel scrolls a file while it is being edited, and a wide character
+  in a one-column side-by-side pane no longer shifts the divider.
+- The Homebrew tap update passes its token through an HTTP header instead of
+  the clone URL, so it cannot leak into the workflow log.
+- Merge commits show their patch, diffed against the first parent.
+- `rust-version` is 1.88, which the code has required since it started using
+  let chains.
+
 ## [1.2.2] - 2026-12-14
 
 ### Fixed
