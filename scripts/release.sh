@@ -5,18 +5,27 @@
 # publish the crate to crates.io.
 #
 # Usage:
-#   scripts/release.sh          # choose patch/minor/major interactively
-#   scripts/release.sh 1.3.0    # explicit version (for scripts/CI)
+#   scripts/release.sh             # choose patch/minor/major interactively
+#   scripts/release.sh 1.3.0       # explicit version (for scripts/CI)
+#   scripts/release.sh --status    # report the latest release and exit
+#   scripts/release.sh --status 1.3.0
 #
 # Options:
 #   -y, --yes             skip the final confirmation prompt
 #       --dry-run         run the checks and print the plan, change nothing
 #       --skip-checks     skip fmt/clippy/test
 #       --skip-publish    push the tag but do not run cargo publish
-#       --watch           wait for the GitHub release workflow with `gh run watch`
+#       --watch           follow the GitHub release workflow (the default)
+#       --no-watch        do not wait for the GitHub release workflow
+#       --status [version]  print the workflow, GitHub release and Homebrew
+#                         tap state of a release, then exit
 #       --no-changelog    do not rewrite CHANGELOG.md
 #       --branch <name>   branch to release from (default: main)
 #   -h, --help            show this help
+#
+# The script ends with a status block covering the release workflow, the GitHub
+# release and the Homebrew tap, so it says whether the release actually
+# finished. `gh` is used when available; without it the URLs are still printed.
 #
 # On failure the script prints the failed step, the tail of its log and the
 # commands to run by hand (authentication, tag cleanup, publishing, ...).
@@ -33,7 +42,8 @@ ASSUME_YES=0
 DRY_RUN=0
 SKIP_CHECKS=0
 SKIP_PUBLISH=0
-WATCH=0
+WATCH=1
+STATUS=0
 NO_CHANGELOG=0
 
 usage() {
@@ -43,18 +53,27 @@ push the branch and tag (which starts the GitHub release workflow), and
 publish the crate to crates.io.
 
 Usage:
-  scripts/release.sh          choose patch/minor/major interactively
-  scripts/release.sh 1.3.0    explicit version (for scripts/CI)
+  scripts/release.sh             choose patch/minor/major interactively
+  scripts/release.sh 1.3.0       explicit version (for scripts/CI)
+  scripts/release.sh --status    report the latest release and exit
+  scripts/release.sh --status 1.3.0
 
 Options:
   -y, --yes             skip the final confirmation prompt
       --dry-run         run the checks and print the plan, change nothing
       --skip-checks     skip fmt/clippy/test
       --skip-publish    push the tag but do not run cargo publish
-      --watch           wait for the GitHub release workflow with `gh run watch`
+      --watch           follow the GitHub release workflow (the default)
+      --no-watch        do not wait for the GitHub release workflow
+      --status [version]  print the workflow, GitHub release and Homebrew
+                        tap state of a release, then exit
       --no-changelog    do not rewrite CHANGELOG.md
       --branch <name>   branch to release from (default: main)
   -h, --help            show this help
+
+The script ends with a status block covering the release workflow, the GitHub
+release and the Homebrew tap, so it says whether the release actually finished.
+`gh` is used when available; without it the URLs are still printed.
 
 On failure the script prints the failed step, the tail of its log and the
 commands to run by hand (authentication, tag cleanup, publishing, ...).
@@ -83,6 +102,8 @@ while (($#)); do
         --skip-checks) SKIP_CHECKS=1 ;;
         --skip-publish) SKIP_PUBLISH=1 ;;
         --watch) WATCH=1 ;;
+        --no-watch) WATCH=0 ;;
+        --status) STATUS=1 ;;
         --no-changelog) NO_CHANGELOG=1 ;;
         --branch)
             shift
@@ -182,6 +203,107 @@ repo_slug() {
         *) return 0 ;;
     esac
     printf '%s\n' "$url" | sed -E 's#^.*github\.com[:/]##; s#\.git$##; s#/$##'
+}
+
+latest_version() {
+    local tag
+    tag=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+    [[ -n $tag ]] || die "no release tags found"
+    printf '%s\n' "${tag#v}"
+}
+
+find_run() {
+    # Prints "<id>|<status>|<conclusion>|<url>" for a tag's release workflow
+    # run, or nothing when `gh` is unavailable, unauthenticated or rate limited.
+    local tag=$1
+    command -v gh >/dev/null 2>&1 || return 0
+    gh run list --workflow release.yml --limit 50 \
+        --json databaseId,status,conclusion,displayTitle,url \
+        --jq "map(select(.displayTitle == \"release: $tag\")) | .[0] // empty | \"\\(.databaseId)|\\(.status)|\\(.conclusion)|\\(.url)\"" \
+        2>/dev/null || true
+}
+
+tap_formula() {
+    # The tap's formula. curl + raw.githubusercontent.com avoids the GitHub API
+    # rate limit that `gh api` shares with `gh run`.
+    local owner=$1 branch body
+    command -v curl >/dev/null 2>&1 || return 0
+    for branch in main master; do
+        if body=$(curl -fsS --max-time 10 \
+            "https://raw.githubusercontent.com/$owner/homebrew-tap/$branch/Formula/ongit.rb" 2>/dev/null); then
+            printf '%s\n' "$body"
+            return 0
+        fi
+    done
+    return 0
+}
+
+release_asset_exists() {
+    # The release exists once its packaged asset is downloadable.
+    local url=$1
+    command -v curl >/dev/null 2>&1 || return 1
+    curl -fsSIL --max-time 15 -o /dev/null "$url" 2>/dev/null
+}
+
+report_release() {
+    local version=$1
+    local tag="v$1"
+    local slug owner tap tap_version release_url asset
+    REPORT_STATE=unknown
+    REPORT_TAP=
+    slug=$(repo_slug)
+    owner=${slug%%/*}
+
+    if command -v gh >/dev/null 2>&1; then
+        RUN=$(find_run "$tag")
+        RUN_ID= RUN_STATUS= RUN_CONCLUSION= RUN_URL=
+        if [[ -n $RUN ]]; then
+            IFS='|' read -r RUN_ID RUN_STATUS RUN_CONCLUSION RUN_URL <<<"$RUN"
+            echo "  workflow:       $RUN_STATUS${RUN_CONCLUSION:+ ($RUN_CONCLUSION)}"
+            echo "                  $RUN_URL"
+            if [[ -n $RUN_CONCLUSION ]]; then
+                REPORT_STATE=$RUN_CONCLUSION
+            else
+                REPORT_STATE=$RUN_STATUS
+            fi
+        else
+            echo "  workflow:       unknown (gh could not read the run)"
+            if [[ -n $slug ]]; then
+                echo "                  https://github.com/$slug/actions/workflows/release.yml"
+            fi
+        fi
+    else
+        echo "  workflow:       unknown (gh is not installed)"
+    fi
+
+    release_url="https://github.com/$slug/releases/tag/$tag"
+    asset="https://github.com/$slug/releases/download/$tag/ongit-$tag-universal-apple-darwin.tar.gz"
+    if [[ -z $slug ]]; then
+        echo "  GitHub release: unknown (no GitHub origin)"
+    elif release_asset_exists "$asset"; then
+        echo "  GitHub release: $release_url (assets ready)"
+    else
+        echo "  GitHub release: not found yet"
+    fi
+
+    if [[ -z $owner ]]; then
+        echo "  Homebrew tap:   unknown"
+        return 0
+    fi
+    tap=$(tap_formula "$owner")
+    if [[ -n $tap ]]; then
+        tap_version=$(printf '%s\n' "$tap" | sed -n 's|.*releases/download/v\([0-9][0-9.]*\)/.*|\1|p' | head -n 1)
+        REPORT_TAP=$tap_version
+        if [[ $tap_version == "$version" ]]; then
+            echo "  Homebrew tap:   $tap_version (ready)"
+        elif [[ -n $tap_version ]]; then
+            echo "  Homebrew tap:   $tap_version (expected $version; not updated)"
+        else
+            echo "  Homebrew tap:   formula has no recognizable version"
+        fi
+    else
+        echo "  Homebrew tap:   unknown (could not read the formula)"
+    fi
 }
 
 bump_manifest() {
@@ -301,8 +423,9 @@ manual_recovery() {
             echo "    cargo publish"
             echo "  If crates.io already has $NEW, publish a new patch release instead."
             ;;
-        "Watch GitHub Actions")
+        "GitHub Actions" | "Release status")
             echo "  The tag was pushed. Check the workflow by hand:"
+            echo "    scripts/release.sh --status $NEW"
             echo "    gh run list --workflow release.yml"
             echo "    gh run view --log-failed <run-id>"
             ;;
@@ -342,9 +465,21 @@ on_error() {
 
 # Fail fast on local problems before asking which version to cut.
 command -v git >/dev/null || die "git is required"
-command -v cargo >/dev/null || die "cargo is required"
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not a git repository"
 [[ -f Cargo.toml ]] || die "Cargo.toml not found; run from the ongit checkout"
+
+if [[ $STATUS -eq 1 ]]; then
+    if [[ -z $VERSION_ARG ]]; then
+        VERSION_ARG=$(latest_version)
+    fi
+    [[ $VERSION_ARG =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+        die "invalid version '$VERSION_ARG' (expected x.y.z)"
+    echo "ongit $VERSION_ARG"
+    report_release "$VERSION_ARG"
+    exit 0
+fi
+
+command -v cargo >/dev/null || die "cargo is required"
 if [[ -n $(git status --porcelain) ]]; then
     die "the working tree is not clean — commit or stash your changes first"
 fi
@@ -419,6 +554,8 @@ No files were changed. The release would:
   5. create tag $TAG
   6. git push origin $BRANCH and git push origin $TAG
   7. $publish_line
+  8. follow the release workflow and print the workflow, GitHub release and Homebrew tap status (skipped with --no-watch)
+  9. or run './scripts/release.sh --status $NEW' later to check the outcome
 EOF
     exit 0
 fi
@@ -473,34 +610,69 @@ if [[ $SKIP_PUBLISH -eq 0 ]]; then
     cargo publish
 fi
 
-if [[ $WATCH -eq 1 ]]; then
-    step "Watch GitHub Actions"
-    if ! command -v gh >/dev/null; then
-        echo "gh is not installed; follow the workflow at ${ACTIONS_URL:-GitHub Actions}"
-    elif ! gh auth status >/dev/null 2>&1; then
-        die "gh is not authenticated — run 'gh auth login', or open ${ACTIONS_URL:-GitHub Actions}"
+step "GitHub Actions"
+if [[ $WATCH -eq 0 ]]; then
+    echo "not following the workflow (--no-watch); open ${ACTIONS_URL:-GitHub Actions} to check it"
+elif ! command -v gh >/dev/null 2>&1; then
+    echo "gh is not installed; open ${ACTIONS_URL:-GitHub Actions} to check the workflow"
+else
+    RUN=
+    for _ in $(seq 1 12); do
+        RUN=$(find_run "$TAG")
+        [[ -n $RUN ]] && break
+        sleep 5
+    done
+    if [[ -z $RUN ]]; then
+        echo "the workflow has not appeared (gh may be rate limited); open ${ACTIONS_URL:-GitHub Actions}"
     else
-        RUN_ID=
-        for _ in $(seq 1 12); do
-            RUN_ID=$(gh run list --workflow release.yml --commit "$(git rev-parse HEAD)" \
-                --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
-            [[ -n $RUN_ID && $RUN_ID != null ]] && break
-            sleep 5
-        done
-        if [[ -z $RUN_ID || $RUN_ID == null ]]; then
-            echo "the workflow has not appeared yet; open ${ACTIONS_URL:-GitHub Actions}"
-        else
-            gh run watch "$RUN_ID" --exit-status
+        IFS='|' read -r RUN_ID _ _ _ <<<"$RUN"
+        if ! gh run watch "$RUN_ID" --exit-status; then
+            echo "gh run watch stopped early (failure or rate limit); the status below is authoritative"
         fi
     fi
 fi
 
-echo
-echo "Released $TAG"
-echo "  log: $LOG"
-[[ -n $ACTIONS_URL ]] && echo "  GitHub Actions: $ACTIONS_URL"
+step "Release status"
+report_release "$NEW"
 if [[ $SKIP_PUBLISH -eq 0 ]]; then
-    echo "  crates.io: https://crates.io/crates/ongit/$NEW"
+    echo "  crates.io:      https://crates.io/crates/ongit/$NEW"
 else
-    echo "  crates.io: skipped — run 'cargo publish' when you are ready"
+    echo "  crates.io:      not published (--skip-publish)"
 fi
+
+case $REPORT_STATE in
+    failure | cancelled | timed_out | action_required | startup_failure | stale)
+        echo
+        echo "release: the GitHub release workflow did not succeed ($REPORT_STATE)"
+        if [[ -n ${RUN_URL:-} ]]; then
+            echo "  run:     $RUN_URL"
+        elif [[ -n $ACTIONS_URL ]]; then
+            echo "  actions: $ACTIONS_URL"
+        fi
+        echo "  inspect: gh run view ${RUN_ID:-<run id>} --log-failed"
+        echo "  The tag is already pushed; fix the workflow or update the tap by hand."
+        exit 1
+        ;;
+    success | skipped | neutral) ;;
+    *)
+        echo
+        echo "  note: the release could not be confirmed from here."
+        echo "  check again with: scripts/release.sh --status $NEW"
+        ;;
+esac
+
+echo
+if [[ $REPORT_STATE == success ]]; then
+    if [[ -n $REPORT_TAP && $REPORT_TAP != "$NEW" ]]; then
+        echo "Released $TAG (Homebrew tap still at $REPORT_TAP)"
+    else
+        echo "Released $TAG"
+    fi
+else
+    echo "Release $TAG: $REPORT_STATE"
+fi
+echo "  log: $LOG"
+if [[ -n $ACTIONS_URL ]]; then
+    echo "  GitHub Actions: $ACTIONS_URL"
+fi
+echo "  status: scripts/release.sh --status $NEW"
