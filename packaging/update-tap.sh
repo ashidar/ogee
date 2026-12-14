@@ -25,7 +25,18 @@ else
     echo "TAP_TOKEN is not set; skipping tap update"
     exit 0
   fi
-  url="https://x-access-token:${TAP_TOKEN}@github.com/${tap_repository}.git"
+  # Keep the token out of the clone URL: git echoes URLs in some error messages
+  # and the token would end up in the workflow log. An http extra header is
+  # passed through the environment instead.
+  if ! command -v base64 >/dev/null; then
+    echo "base64 is required to authenticate the tap update" >&2
+    exit 1
+  fi
+  credentials=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 | tr -d '\n')
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0=http.extraheader
+  export GIT_CONFIG_VALUE_0="Authorization: Basic ${credentials}"
+  url="https://github.com/${tap_repository}.git"
 fi
 
 temporary=$(mktemp -d)
