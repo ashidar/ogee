@@ -331,7 +331,7 @@ pub(crate) fn walk_files(root: &Path, dir: &Path, files: &mut Vec<String>) {
         } else if kind.is_file()
             && let Ok(relative) = path.strip_prefix(root)
         {
-            files.push(relative.to_string_lossy().replace('\\', "/"));
+            files.push(relative.to_string_lossy().into_owned());
         }
     }
 }

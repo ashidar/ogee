@@ -443,8 +443,13 @@ pub fn list_files(repo: &Repo) -> Vec<String> {
             if raw.is_empty() {
                 continue;
             }
-            let path = String::from_utf8_lossy(raw).replace('\\', "/");
-            if repo.root().join(&path).is_file() {
+            let path = String::from_utf8_lossy(raw).into_owned();
+            // Replacing must stay inside the working tree: reading through a
+            // symlink and writing through it would rewrite files elsewhere on
+            // disk. `symlink_metadata` does not follow the link, so tracked
+            // links are skipped.
+            let absolute = repo.root().join(&path);
+            if std::fs::symlink_metadata(&absolute).is_ok_and(|metadata| metadata.is_file()) {
                 files.push(path);
             }
         }
@@ -1093,5 +1098,37 @@ mod tests {
         search.collapse_selected();
         assert_eq!(search.rows.len(), 1);
         assert_eq!(search.selected, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_symlinks_so_search_and_replace_stay_in_the_repository() {
+        use std::process::Command;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).expect("mkdir");
+        std::fs::write(dir.path().join("outside.txt"), "SECRET\n").expect("outside file");
+        std::fs::write(root.join("real.txt"), "SECRET\n").expect("real file");
+        let init = Command::new("git")
+            .args(["-C", root.to_str().expect("path"), "init", "-q"])
+            .status()
+            .expect("git init");
+        assert!(init.success());
+        std::os::unix::fs::symlink("../outside.txt", root.join("link.txt")).expect("symlink");
+        let add = Command::new("git")
+            .args(["-C", root.to_str().expect("path"), "add", "-A"])
+            .status()
+            .expect("git add");
+        assert!(add.success());
+
+        let repo = Repo::discover(&root).expect("repo");
+        let results = find(&repo, &make_request("SECRET")).expect("find");
+        let files: Vec<&str> = results
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(files, vec!["real.txt"]);
     }
 }

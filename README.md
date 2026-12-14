@@ -205,8 +205,8 @@ name or any directory segment, so `*.rs`, `src/**/*.rs`, `**/target/**` and
 `Replace All` (or `Ctrl+Enter` in the replacement field) replaces every match in
 the results. Files with unsaved editor tabs are skipped and reported in the
 toast; everything else is written to disk and the search refreshes. Binary
-files, non-UTF-8 files and files larger than 2 MiB are skipped, and very large
-result sets are capped so the UI stays responsive.
+files, non-UTF-8 files, symbolic links and files larger than 2 MiB are skipped,
+and very large result sets are capped so the UI stays responsive.
 
 ## Editor
 
