@@ -4,10 +4,10 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
-use unicode_width::UnicodeWidthStr;
+use ratatui::widgets::{Block, Clear, Paragraph};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, Confirm, Overlay, RenamePrompt};
+use crate::app::{App, Overlay, RenamePrompt};
 use crate::ui::pad_spans;
 use crate::ui::theme::Theme;
 
@@ -104,14 +104,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     if let Some(confirm) = &app.confirm {
         let message = confirm.message();
-        let height = match confirm {
-            Confirm::QuitUnsaved(_) => {
-                let lines = message.lines().count() as u16;
-                ((lines + 4) * 100 / area.height.max(1)).clamp(28, 60)
-            }
-            _ => 28,
-        };
-        render_confirm(frame, area, message, confirm.hint(), height, &theme);
+        render_confirm(frame, area, message, confirm.hint(), &theme);
         return;
     }
 
@@ -151,15 +144,20 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let line_count = body.lines().count();
-    let max_offset = line_count.saturating_sub(inner.height as usize);
+    // Wrap here rather than with `Paragraph::wrap`: `scroll` counts the rows a
+    // paragraph rendered, so clamping against the source line count made the
+    // tail of the help and the log unreachable on a narrow terminal.
+    let wrapped = wrap_body(&body, inner.width);
+    let max_offset = wrapped.len().saturating_sub(inner.height as usize);
     app.overlay_offset = app.overlay_offset.min(max_offset);
-
+    let visible: Vec<Line> = wrapped
+        .iter()
+        .skip(app.overlay_offset)
+        .take(inner.height as usize)
+        .map(|row| Line::from(row.as_str()))
+        .collect();
     frame.render_widget(
-        Paragraph::new(body)
-            .style(Style::default().fg(theme.text))
-            .wrap(Wrap { trim: false })
-            .scroll((clamp_u16(app.overlay_offset), 0)),
+        Paragraph::new(visible).style(Style::default().fg(theme.text)),
         inner,
     );
 }
@@ -237,15 +235,24 @@ fn render_rename(frame: &mut Frame, area: Rect, prompt: &RenamePrompt, theme: &T
     }
 }
 
-fn render_confirm(
-    frame: &mut Frame,
-    area: Rect,
-    message: String,
-    hint: &str,
-    percent_y: u16,
-    theme: &Theme,
-) {
-    let area = centered(area, 60, percent_y);
+fn render_confirm(frame: &mut Frame, area: Rect, message: String, hint: &str, theme: &Theme) {
+    // Wrap to the popup's inner width, then size the popup to the wrapped
+    // rows: a percentage used to clip the key hint on a short terminal and a
+    // long path wraps onto several rows.
+    let inner_width = popup_width(area.width, 60).saturating_sub(2);
+    let mut lines: Vec<Line> = wrap_body(&message, inner_width)
+        .into_iter()
+        .map(|row| Line::from(Span::styled(row, Style::default().fg(theme.text))))
+        .collect();
+    lines.push(Line::from(""));
+    lines.extend(
+        wrap_body(hint, inner_width)
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, Style::default().fg(theme.dim)))),
+    );
+
+    let rows = (lines.len() as u16).saturating_add(2);
+    let area = centered_rows(area, 60, rows);
     frame.render_widget(Clear, area);
 
     let block = Block::bordered()
@@ -259,23 +266,7 @@ fn render_confirm(
         .style(Style::default().bg(theme.editor_bg));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-
-    let mut lines: Vec<Line> = message
-        .lines()
-        .map(|line| {
-            Line::from(Span::styled(
-                line.to_string(),
-                Style::default().fg(theme.text),
-            ))
-        })
-        .collect();
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        hint,
-        Style::default().fg(theme.dim),
-    )));
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn centered(area: Rect, percent_x: u16, percent_y: u16) -> Rect {
@@ -294,6 +285,136 @@ fn centered(area: Rect, percent_x: u16, percent_y: u16) -> Rect {
     horizontal[1]
 }
 
-fn clamp_u16(value: usize) -> u16 {
-    value.min(u16::MAX as usize) as u16
+/// A popup of exactly `rows` height (clamped to the terminal), centred.
+fn centered_rows(area: Rect, percent_x: u16, rows: u16) -> Rect {
+    let height = rows.min(area.height);
+    let width = popup_width(area.width, percent_x);
+    Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    }
+}
+
+fn popup_width(area_width: u16, percent_x: u16) -> u16 {
+    (u32::from(area_width) * u32::from(percent_x) / 100) as u16
+}
+
+/// Greedy word wrap at `width` columns, matching what the overlay renders.
+fn wrap_body(body: &str, width: u16) -> Vec<String> {
+    let width = usize::from(width.max(1));
+    let mut rows = Vec::new();
+    for line in body.lines() {
+        rows.extend(wrap_overlay_line(line, width));
+    }
+    if rows.is_empty() {
+        rows.push(String::new());
+    }
+    rows
+}
+
+fn wrap_overlay_line(line: &str, width: usize) -> Vec<String> {
+    if line.is_empty() {
+        return vec![String::new()];
+    }
+    let mut rows = Vec::new();
+    let mut current = String::new();
+    let mut used = 0usize;
+    for word in line.split_inclusive(' ') {
+        let word_width = UnicodeWidthStr::width(word);
+        if used > 0 && used + word_width > width {
+            rows.push(std::mem::take(&mut current));
+            used = 0;
+        }
+        if word_width > width {
+            // A word that cannot fit on a row of its own is broken by column.
+            for ch in word.chars() {
+                let char_width = UnicodeWidthChar::width(ch).unwrap_or(0);
+                if used > 0 && used + char_width > width {
+                    rows.push(std::mem::take(&mut current));
+                    used = 0;
+                }
+                current.push(ch);
+                used += char_width;
+            }
+            continue;
+        }
+        current.push_str(word);
+        used += word_width;
+    }
+    if !current.is_empty() {
+        rows.push(current);
+    }
+    if rows.is_empty() {
+        rows.push(String::new());
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn screen(terminal: &Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    #[test]
+    fn confirm_dialog_shows_the_key_hint_on_a_short_terminal() {
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("terminal");
+        terminal
+            .draw(|frame| {
+                render_confirm(
+                    frame,
+                    frame.area(),
+                    "8 files have unsaved changes.\n\n  src/app.rs\n  src/ui/diff.rs\n\nSave before quitting?"
+                        .to_string(),
+                    " s / enter save & quit     d discard & quit     esc cancel ",
+                    &theme,
+                );
+            })
+            .expect("draw");
+        let text = screen(&terminal);
+        assert!(text.contains("esc cancel"), "hint clipped:\n{text}");
+    }
+
+    #[test]
+    fn help_wraps_into_more_rows_than_it_has_source_lines() {
+        let rows = wrap_body(HELP, 57);
+        assert!(rows.len() > HELP.lines().count());
+        assert!(rows.iter().any(|row| row.len() <= 57));
+    }
+
+    #[test]
+    fn confirm_dialog_grows_for_a_long_path() {
+        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).expect("terminal");
+        let long = format!("dir/{}", "a".repeat(120));
+        terminal
+            .draw(|frame| {
+                render_confirm(
+                    frame,
+                    frame.area(),
+                    format!("Discard changes in {long}?\n\nThis cannot be undone."),
+                    " y / enter to confirm     n / esc to cancel ",
+                    &theme,
+                );
+            })
+            .expect("draw");
+        let text = screen(&terminal);
+        assert!(text.contains("esc to cancel"), "hint clipped:\n{text}");
+        assert!(text.contains("undone"), "message clipped:\n{text}");
+    }
 }
