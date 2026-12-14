@@ -13,7 +13,7 @@
 //! Unstage and discard build the *reverse* patch and apply it forwards, which
 //! is why their rows are flipped (`+` becomes `-` and vice versa).
 
-use super::diff::{FileDiff, LineKind};
+use super::diff::{FileDiff, Hunk, LineKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -43,71 +43,13 @@ pub fn build(diff: &FileDiff, selection: &[HunkSelection], direction: Direction)
 
     for selected in selection {
         let hunk = diff.hunks.get(selected.hunk)?;
-        let mut body = String::new();
-        let mut old_count = 0u32;
-        let mut new_count = 0u32;
-        let mut last_emitted = false;
-
-        for (index, line) in hunk.lines.iter().enumerate() {
-            let wanted = selected
-                .lines
-                .as_ref()
-                .map(|lines| lines.contains(&index))
-                .unwrap_or(true);
-
-            match (line.kind, direction) {
-                (LineKind::Note, _) => {
-                    // The marker belongs to the preceding line; keep it only
-                    // when that line is part of the patch.
-                    if last_emitted {
-                        body.push_str("\\ No newline at end of file\n");
-                    }
-                }
-                (LineKind::Context, _) => {
-                    push(&mut body, ' ', &line.text);
-                    old_count += 1;
-                    new_count += 1;
-                    last_emitted = true;
-                }
-                (LineKind::Add, Direction::Stage) => {
-                    if wanted {
-                        push(&mut body, '+', &line.text);
-                        new_count += 1;
-                    }
-                    last_emitted = wanted;
-                }
-                (LineKind::Add, _) => {
-                    // Reverse patch: remove the line from the index, or keep
-                    // it as context when it was not selected.
-                    if wanted {
-                        push(&mut body, '-', &line.text);
-                        old_count += 1;
-                    } else {
-                        push(&mut body, ' ', &line.text);
-                        old_count += 1;
-                        new_count += 1;
-                    }
-                    last_emitted = true;
-                }
-                (LineKind::Del, Direction::Stage) => {
-                    if wanted {
-                        push(&mut body, '-', &line.text);
-                        old_count += 1;
-                    } else {
-                        push(&mut body, ' ', &line.text);
-                        old_count += 1;
-                        new_count += 1;
-                    }
-                    last_emitted = true;
-                }
-                (LineKind::Del, _) => {
-                    if wanted {
-                        push(&mut body, '+', &line.text);
-                        new_count += 1;
-                    }
-                    last_emitted = wanted;
-                }
-            }
+        let (mut body, mut old_count, mut new_count, corrupt) =
+            emit_hunk(hunk, selected.lines.as_deref(), direction);
+        if corrupt {
+            // A subset of the lines cannot express a hunk whose old side ends
+            // without a newline: `git apply` would join the context line and
+            // the following addition into one. Stage the whole hunk instead.
+            (body, old_count, new_count, _) = emit_hunk(hunk, None, direction);
         }
 
         if old_count == 0 && new_count == 0 {
@@ -139,18 +81,110 @@ pub fn build(diff: &FileDiff, selection: &[HunkSelection], direction: Direction)
     Some(format!("diff --git {a} {b}\n--- {a}\n+++ {b}\n{hunks}"))
 }
 
+/// Render one hunk body. `lines` selects individual rows; `None` takes the
+/// whole hunk. The flag is set when the body would put an added or removed
+/// line after a context line that has no trailing newline, which `git apply`
+/// silently joins.
+fn emit_hunk(
+    hunk: &Hunk,
+    lines: Option<&[usize]>,
+    direction: Direction,
+) -> (String, u32, u32, bool) {
+    let mut body = String::new();
+    let mut old_count = 0u32;
+    let mut new_count = 0u32;
+    let mut last_emitted = false;
+    let mut last_was_context = false;
+    let mut after_context_note = false;
+    let mut corrupt = false;
+
+    for (index, line) in hunk.lines.iter().enumerate() {
+        let wanted = lines.map(|lines| lines.contains(&index)).unwrap_or(true);
+        match (line.kind, direction) {
+            (LineKind::Note, _) => {
+                // The marker belongs to the preceding line; keep it only when
+                // that line is part of the patch.
+                if last_emitted {
+                    body.push_str("\\ No newline at end of file\n");
+                    if last_was_context {
+                        after_context_note = true;
+                    }
+                }
+            }
+            (LineKind::Context, _) => {
+                push(&mut body, ' ', &line.text);
+                old_count += 1;
+                new_count += 1;
+                last_emitted = true;
+                last_was_context = true;
+            }
+            (LineKind::Add, Direction::Stage) => {
+                if wanted {
+                    corrupt |= after_context_note;
+                    push(&mut body, '+', &line.text);
+                    new_count += 1;
+                }
+                last_emitted = wanted;
+                last_was_context = false;
+            }
+            (LineKind::Add, _) => {
+                // Reverse patch: remove the line from the index, or keep it
+                // as context when it was not selected.
+                if wanted {
+                    corrupt |= after_context_note;
+                    push(&mut body, '-', &line.text);
+                    old_count += 1;
+                    last_was_context = false;
+                } else {
+                    push(&mut body, ' ', &line.text);
+                    old_count += 1;
+                    new_count += 1;
+                    last_was_context = true;
+                }
+                last_emitted = true;
+            }
+            (LineKind::Del, Direction::Stage) => {
+                if wanted {
+                    corrupt |= after_context_note;
+                    push(&mut body, '-', &line.text);
+                    old_count += 1;
+                    last_was_context = false;
+                } else {
+                    push(&mut body, ' ', &line.text);
+                    old_count += 1;
+                    new_count += 1;
+                    last_was_context = true;
+                }
+                last_emitted = true;
+            }
+            (LineKind::Del, _) => {
+                if wanted {
+                    corrupt |= after_context_note;
+                    push(&mut body, '+', &line.text);
+                    new_count += 1;
+                }
+                last_emitted = wanted;
+                last_was_context = false;
+            }
+        }
+    }
+
+    (body, old_count, new_count, corrupt)
+}
+
 fn push(body: &mut String, sign: char, text: &str) {
     body.push(sign);
     body.push_str(text);
     body.push('\n');
 }
 
-/// Quote paths the way git expects in patch headers. Only whitespace and the
-/// characters that need escaping are quoted; UTF-8 paths work unquoted.
+/// Quote paths the way git expects in patch headers. Whitespace, quotes,
+/// backslashes and control characters are escaped; plain UTF-8 paths work
+/// unquoted and are left alone.
 fn quote_path(prefix: &str, path: &str) -> String {
     let needs_quotes = path
         .chars()
-        .any(|ch| ch.is_whitespace() || ch == '"' || ch == '\\');
+        .any(|ch| ch.is_whitespace() || ch == '"' || ch == '\\' || ch.is_ascii_control());
     if !needs_quotes {
         return format!("{prefix}{path}");
     }

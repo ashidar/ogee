@@ -800,3 +800,43 @@ fn partial_staging_works_for_non_ascii_paths() {
         "staging an added line must reach the file with the non-ASCII name"
     );
 }
+
+#[test]
+fn partial_staging_keeps_a_missing_final_newline() {
+    let fixture = Fixture::new();
+    fixture.write("file.txt", "a");
+    fixture.commit("initial");
+    fixture.write("file.txt", "a\nb");
+
+    let repo = fixture.repo();
+    let change = Status::load(&repo)
+        .expect("status")
+        .entries
+        .into_iter()
+        .find(|change| change.path == "file.txt")
+        .expect("entry");
+    let diff = diff::load(&repo, &change, Side::Unstaged, 3).expect("diff");
+    let added = diff.hunks[0]
+        .lines
+        .iter()
+        .position(|line| line.kind == LineKind::Add && line.text == "b")
+        .expect("added line");
+
+    let patch = patch::build(
+        &diff,
+        &[HunkSelection {
+            hunk: 0,
+            lines: Some(vec![added]),
+        }],
+        Direction::Stage,
+    )
+    .expect("patch");
+    ops::apply_patch(&repo, &patch, true).expect("apply");
+
+    // A subset cannot express the newline that ends the first line, so the
+    // whole hunk is staged; the result must be "a\nb", never "ab".
+    let blob = repo
+        .read(&["cat-file", "-p", ":file.txt"])
+        .expect("index blob");
+    assert_eq!(String::from_utf8_lossy(&blob), "a\nb");
+}
