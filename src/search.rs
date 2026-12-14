@@ -313,23 +313,37 @@ pub fn find(repo: &Repo, request: &Request) -> Result<Results> {
 
 /// Like [`find`], but stops early when `cancel` becomes true. The caller uses
 /// this to abandon a search whose query has already changed.
+/// The regex a request needs, or `None` when the literal path can serve it.
+///
+/// Case-insensitive matching always goes through `regex`: comparing single
+/// characters disagrees with the crate's Unicode case folding (final sigma,
+/// the Kelvin sign), which made literal and regex searches return different
+/// results for the same query.
+fn request_regex(request: &Request) -> Result<Option<Regex>> {
+    let pattern = if request.regex {
+        request.query.clone()
+    } else if request.match_case {
+        return Ok(None);
+    } else {
+        regex::escape(&request.query)
+    };
+    match RegexBuilder::new(&pattern)
+        .case_insensitive(!request.match_case)
+        .build()
+    {
+        Ok(regex) => Ok(Some(regex)),
+        Err(err) if request.regex => bail!("invalid regular expression: {err}"),
+        Err(_) => Ok(None),
+    }
+}
+
 pub fn find_with_cancel(repo: &Repo, request: &Request, cancel: &AtomicBool) -> Result<Results> {
     let mut results = Results::default();
     if request.query.is_empty() {
         return Ok(results);
     }
 
-    let regex = if request.regex {
-        match RegexBuilder::new(&request.query)
-            .case_insensitive(!request.match_case)
-            .build()
-        {
-            Ok(regex) => Some(regex),
-            Err(err) => bail!("invalid regular expression: {err}"),
-        }
-    } else {
-        None
-    };
+    let regex = request_regex(request)?;
 
     let files = list_files(repo);
     let mut scanned = 0usize;
@@ -386,21 +400,12 @@ pub fn replace_all(repo: &Repo, request: &Request, skip: &[String]) -> ReplaceRe
         report.truncated = true;
         return report;
     }
-    let regex = if request.regex {
-        match RegexBuilder::new(&request.query)
-            .case_insensitive(!request.match_case)
-            .build()
-        {
-            Ok(regex) => Some(regex),
-            Err(err) => {
-                report
-                    .errors
-                    .push(format!("invalid regular expression: {err}"));
-                return report;
-            }
+    let regex = match request_regex(request) {
+        Ok(regex) => regex,
+        Err(err) => {
+            report.errors.push(err.to_string());
+            return report;
         }
-    } else {
-        None
     };
 
     for file in results.files {
@@ -484,14 +489,7 @@ fn find_in_text(
     total: &mut usize,
     truncated: &mut bool,
 ) -> Vec<SearchMatch> {
-    let regex = if request.regex {
-        RegexBuilder::new(&request.query)
-            .case_insensitive(!request.match_case)
-            .build()
-            .ok()
-    } else {
-        None
-    };
+    let regex = request_regex(request).ok().flatten();
     find_in_text_cancellable(text, request, total, truncated, None, regex.as_ref())
 }
 
@@ -590,12 +588,11 @@ fn find_regex_matches(
         let mut checked = 0usize;
         for found in regex.find_iter(line) {
             checked += 1;
-            if checked % 512 == 0 && cancelled(cancel) {
+            if checked.is_multiple_of(512) && cancelled(cancel) {
                 return matches;
             }
-            if found.start() == found.end() {
-                continue;
-            }
+            // Empty matches are kept: `^`, `\b` and `^\s*$` (a blank-line
+            // search) are useful and would otherwise look like "no results".
             let start = line[..found.start()].chars().count();
             let end = line[..found.end()].chars().count();
             if request.whole_word && !whole_word_ok(&chars, start, end) {
@@ -605,10 +602,12 @@ fn find_regex_matches(
                 *truncated = true;
                 return matches;
             }
+            // `column` is the line offset; `start`/`end` index the snippet.
+            let column = start;
             let (text, start, end) = snippet(line, start, end);
             matches.push(SearchMatch {
                 line: line_number,
-                column: start,
+                column,
                 start,
                 end,
                 text,
@@ -663,14 +662,7 @@ fn snippet(line: &str, start: usize, end: usize) -> (String, usize, usize) {
 
 #[cfg(test)]
 fn replace_in_text(text: &str, request: &Request) -> (String, usize) {
-    let regex = if request.regex {
-        RegexBuilder::new(&request.query)
-            .case_insensitive(!request.match_case)
-            .build()
-            .ok()
-    } else {
-        None
-    };
+    let regex = request_regex(request).ok().flatten();
     replace_in_text_with_regex(text, request, regex.as_ref())
 }
 
@@ -727,9 +719,8 @@ fn replace_regex_in_text(text: &str, request: &Request, regex: &Regex) -> (Strin
         let chars: Vec<char> = body.chars().collect();
         let mut cursor = 0usize;
         for found in regex.find_iter(body) {
-            if found.start() == found.end() {
-                continue;
-            }
+            // Zero-width matches insert the replacement in place, which is
+            // what `^` or `\b` searches ask for.
             let start = body[..found.start()].chars().count();
             let end = body[..found.end()].chars().count();
             if request.whole_word && !whole_word_ok(&chars, start, end) {
@@ -1036,6 +1027,18 @@ mod tests {
     }
 
     #[test]
+    fn replace_supports_zero_width_matches() {
+        // Prefixing every line is the common reason to search for `^`.
+        let mut request = make_request("^");
+        request.replacement = "- ".to_string();
+        request.regex = true;
+        assert_eq!(
+            replace_in_text("one\ntwo", &request),
+            ("- one\n- two".to_string(), 2)
+        );
+    }
+
+    #[test]
     fn long_lines_are_stored_as_a_bounded_snippet() {
         let line = format!("{}needle{}", "a".repeat(1_000), "b".repeat(1_000));
         let mut total = 0;
@@ -1130,5 +1133,53 @@ mod tests {
             .map(|file| file.path.as_str())
             .collect();
         assert_eq!(files, vec!["real.txt"]);
+    }
+
+    #[test]
+    fn keeps_zero_width_regex_matches() {
+        let mut request = make_request("^");
+        request.regex = true;
+        let mut total = 0;
+        let mut truncated = false;
+        let matches = find_in_text("one\ntwo\n", &request, &mut total, &mut truncated);
+        assert_eq!(matches.len(), 2, "line starts should be reported");
+        assert_eq!((matches[0].line, matches[0].column), (0, 0));
+        assert_eq!((matches[1].line, matches[1].column), (1, 0));
+
+        let mut request = make_request("^\\s*$");
+        request.regex = true;
+        let mut total = 0;
+        let matches = find_in_text("one\n\ntwo\n", &request, &mut total, &mut truncated);
+        assert_eq!(matches.len(), 1, "the blank line should be found");
+        assert_eq!(matches[0].line, 1);
+    }
+
+    #[test]
+    fn case_insensitive_literal_search_uses_unicode_case_folding() {
+        let mut total = 0;
+        let mut truncated = false;
+        // Greek final sigma: per-character lowercasing compares `Σ` with `σ`
+        // and `ς` with `ς`, so this used to miss.
+        let matches = find_in_text("ΟΔΟΣ\n", &make_request("οδος"), &mut total, &mut truncated);
+        assert_eq!(matches.len(), 1);
+
+        let mut total = 0;
+        // U+212A KELVIN SIGN folds to `k`.
+        let matches = find_in_text("\u{212a}\n", &make_request("k"), &mut total, &mut truncated);
+        assert_eq!(matches.len(), 1);
+    }
+
+    #[test]
+    fn regex_matches_report_the_line_column_for_long_lines() {
+        let line = format!("{}needle{}", "a".repeat(1_000), "b".repeat(100));
+        let mut request = make_request("needle");
+        request.regex = true;
+        let mut total = 0;
+        let mut truncated = false;
+        let matches = find_in_text(&line, &request, &mut total, &mut truncated);
+        assert_eq!(matches.len(), 1);
+        // `column` is the offset in the line even though `text` is a snippet.
+        assert_eq!(matches[0].column, 1_000);
+        assert!(matches[0].text.chars().count() <= 512);
     }
 }
