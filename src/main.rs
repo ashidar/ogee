@@ -26,6 +26,12 @@ fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let repo = match Repo::discover(&args.path) {
         Ok(repo) => repo,
+        // A directory that is not a repository falls back to plain mode, but a
+        // missing `git` binary must be reported instead of silently looking
+        // like a plain directory.
+        Err(err) if is_missing_git(&err) => {
+            return Err(err).with_context(|| format!("failed to open {}", args.path.display()));
+        }
         Err(_) => Repo::plain(&args.path)
             .with_context(|| format!("failed to open {}", args.path.display()))?,
     };
@@ -63,4 +69,14 @@ fn main() -> anyhow::Result<()> {
     );
     ratatui::restore();
     result
+}
+
+/// Whether `git` itself could not be started, as opposed to the path not being
+/// a repository.
+fn is_missing_git(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+    })
 }

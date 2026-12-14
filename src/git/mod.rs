@@ -215,7 +215,11 @@ impl Repo {
 }
 
 fn trim_end(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).trim_end().to_string()
+    // Trim the line ending git appends, not whitespace: a repository directory
+    // may legitimately end in a space.
+    String::from_utf8_lossy(bytes)
+        .trim_end_matches(['\n', '\r'])
+        .to_string()
 }
 
 fn indent(text: &str, prefix: &str) -> String {
@@ -236,5 +240,12 @@ mod tests {
         assert!(!repo.is_repository());
         assert_eq!(repo.root(), dir.path().canonicalize().expect("canonical"));
         assert!(Repo::discover(dir.path()).is_err());
+    }
+
+    #[test]
+    fn trims_only_the_line_ending_from_rev_parse_output() {
+        assert_eq!(trim_end(b"/tmp/repo\n"), "/tmp/repo");
+        assert_eq!(trim_end(b"/tmp/repo\r\n"), "/tmp/repo");
+        assert_eq!(trim_end(b"/tmp/repo \n"), "/tmp/repo ");
     }
 }
