@@ -110,7 +110,10 @@ impl Repo {
     ///
     /// `GIT_OPTIONAL_LOCKS=0` prevents read-only commands such as `status`
     /// from rewriting the index, which would otherwise feed our own file
-    /// watcher and cause refresh loops.
+    /// watcher and cause refresh loops. `GIT_LITERAL_PATHSPECS=1` keeps the
+    /// paths we pass on the command line literal: without it `git add` and
+    /// `git restore` expand wildcards such as `[` or `?` in a file name and
+    /// touch unrelated files.
     pub fn run(&self, args: &[&str]) -> Result<Output> {
         self.run_with_env(args, &[])
     }
@@ -123,6 +126,7 @@ impl Repo {
             .arg(&self.root)
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_LITERAL_PATHSPECS", "1")
             .envs(env.iter().copied())
             .stdin(Stdio::null())
             .output()

@@ -712,3 +712,45 @@ fn graph_lists_commits_and_commit_detail_includes_patch() {
     assert!(patch.contains("third.txt"));
     assert!(patch.contains("+three"));
 }
+
+#[test]
+fn staging_and_discarding_ignore_wildcards_in_file_names() {
+    let fixture = Fixture::new();
+    fixture.write("report [final].txt", "one\n");
+    fixture.write("report f.txt", "two\n");
+    fixture.commit("initial");
+    fixture.write("report [final].txt", "ONE\n");
+    fixture.write("report f.txt", "TWO\n");
+
+    let repo = fixture.repo();
+    let change = Status::load(&repo)
+        .expect("status")
+        .entries
+        .into_iter()
+        .find(|change| change.path == "report [final].txt")
+        .expect("entry");
+    ops::stage(&repo, &change.path).expect("stage");
+
+    // `report [final].txt` is a wildcard pathspec that also matches
+    // `report f.txt`; git must see both names literally.
+    let status = Status::load(&repo).expect("status");
+    let staged: Vec<&str> = status.staged().map(|change| change.path.as_str()).collect();
+    assert_eq!(staged, vec!["report [final].txt"]);
+
+    let sibling = status
+        .entries
+        .iter()
+        .find(|change| change.path == "report f.txt")
+        .expect("sibling entry");
+    assert!(sibling.is_unstaged());
+    ops::discard(&repo, sibling).expect("discard");
+
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("report [final].txt")).unwrap(),
+        "ONE\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("report f.txt")).unwrap(),
+        "two\n"
+    );
+}
