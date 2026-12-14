@@ -163,6 +163,7 @@ fn quote_path(prefix: &str, path: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
+            ch if ch.is_ascii_control() => out.push_str(&format!("\\{:03o}", ch as u32)),
             _ => out.push(ch),
         }
     }

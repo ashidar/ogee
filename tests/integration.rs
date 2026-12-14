@@ -754,3 +754,49 @@ fn staging_and_discarding_ignore_wildcards_in_file_names() {
         "two\n"
     );
 }
+
+#[test]
+fn partial_staging_works_for_non_ascii_paths() {
+    let fixture = Fixture::new();
+    fixture.write("日本語 ファイル.txt", "hello\nworld\n");
+    fixture.commit("initial");
+    fixture.write("日本語 ファイル.txt", "hello\nchanged\n");
+
+    let repo = fixture.repo();
+    let change = Status::load(&repo)
+        .expect("status")
+        .entries
+        .into_iter()
+        .find(|change| change.path == "日本語 ファイル.txt")
+        .expect("entry");
+
+    // git quotes non-ASCII paths in diff headers; the parsed path must still
+    // be the plain name the index knows about.
+    let diff = diff::load(&repo, &change, Side::Unstaged, 3).expect("diff");
+    assert_eq!(diff.path, "日本語 ファイル.txt");
+
+    let added = diff.hunks[0]
+        .lines
+        .iter()
+        .position(|line| line.kind == LineKind::Add)
+        .expect("added line");
+    let patch = patch::build(
+        &diff,
+        &[HunkSelection {
+            hunk: 0,
+            lines: Some(vec![added]),
+        }],
+        Direction::Stage,
+    )
+    .expect("patch");
+    ops::apply_patch(&repo, &patch, true).expect("apply");
+
+    let blob = repo
+        .read(&["cat-file", "-p", ":日本語 ファイル.txt"])
+        .expect("index blob");
+    assert_eq!(
+        String::from_utf8_lossy(&blob),
+        "hello\nworld\nchanged\n",
+        "staging an added line must reach the file with the non-ASCII name"
+    );
+}

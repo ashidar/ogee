@@ -306,58 +306,83 @@ pub fn parse(text: &str, fallback_path: &str) -> FileDiff {
 }
 
 fn strip_diff_path(raw: &str) -> Option<String> {
-    // Strip the a/ or b/ prefix and the trailing tab that git adds for paths
-    // containing spaces, e.g. "+++ b/my file\t2024-01-01".
+    // Strip the trailing tab that git adds for paths containing spaces,
+    // e.g. "+++ b/my file\t2024-01-01". Quoted paths have no tab.
     let path = raw.split('\t').next().unwrap_or(raw);
+    // git writes the a/ b/ prefix inside the quotes, so unquote first.
+    let path = unquote(path);
     if path == "/dev/null" {
         return None;
     }
     let path = path
         .strip_prefix("a/")
         .or_else(|| path.strip_prefix("b/"))
-        .unwrap_or(path);
-    Some(unquote(path))
+        .unwrap_or(&path);
+    Some(path.to_string())
 }
 
+/// Decode a C-quoted path such as `"a/\346\227\245.txt"`.
+///
+/// Git quotes paths that contain non-ASCII bytes (the `core.quotePath`
+/// default), quotes, backslashes and control characters. Escapes are defined
+/// over bytes, so this collects bytes and only decodes UTF-8 at the end; a
+/// path that is not valid UTF-8 falls back to a lossy conversion.
 fn unquote(path: &str) -> String {
-    let Some(inner) = path.strip_prefix('"').and_then(|p| p.strip_suffix('"')) else {
+    let Some(inner) = path
+        .strip_prefix('"')
+        .and_then(|path| path.strip_suffix('"'))
+    else {
         return path.to_string();
     };
-    // Git C-quotes unusual bytes. Decode the common escapes; leave the rest.
     let bytes = inner.as_bytes();
-    let mut out = String::with_capacity(inner.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && i + 1 < bytes.len() {
-            let escaped = bytes[i + 1];
-            match escaped {
-                b'n' => out.push('\n'),
-                b't' => out.push('\t'),
-                b'r' => out.push('\r'),
-                b'"' => out.push('"'),
-                b'\\' => out.push('\\'),
-                _ => {
-                    if i + 3 < bytes.len()
-                        && let Ok(value) = u8::from_str_radix(
-                            std::str::from_utf8(&bytes[i + 1..i + 4]).unwrap_or("xx"),
-                            8,
-                        )
-                    {
-                        out.push(value as char);
-                        i += 3;
-                    } else {
-                        out.push('\\');
-                        out.push(escaped as char);
-                    }
-                }
-            }
-            i += 2;
-        } else {
-            out.push(bytes[i] as char);
-            i += 1;
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'\\' || index + 1 >= bytes.len() {
+            out.push(bytes[index]);
+            index += 1;
+            continue;
         }
+        let escaped = bytes[index + 1];
+        match escaped {
+            b'n' => out.push(b'\n'),
+            b't' => out.push(b'\t'),
+            b'r' => out.push(b'\r'),
+            b'a' => out.push(0x07),
+            b'b' => out.push(0x08),
+            b'f' => out.push(0x0c),
+            b'v' => out.push(0x0b),
+            b'"' => out.push(b'"'),
+            b'\\' => out.push(b'\\'),
+            b'0'..=b'7' => {
+                // Up to three octal digits encode one byte.
+                let mut value = u32::from(escaped - b'0');
+                let mut digits = 1;
+                while digits < 3 {
+                    let Some(&next) = bytes.get(index + 1 + digits) else {
+                        break;
+                    };
+                    if !next.is_ascii_digit() || next > b'7' {
+                        break;
+                    }
+                    value = value * 8 + u32::from(next - b'0');
+                    digits += 1;
+                }
+                out.push(value as u8);
+                index += 1 + digits;
+                continue;
+            }
+            other => {
+                out.push(b'\\');
+                out.push(other);
+            }
+        }
+        index += 2;
     }
-    out
+    match String::from_utf8(out) {
+        Ok(path) => path,
+        Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    }
 }
 
 fn parse_hunk_header(line: &str) -> Option<(u32, u32, u32, u32, Option<String>)> {
@@ -517,5 +542,36 @@ new mode 100755
 ";
         let diff = parse(text, "run.sh");
         assert_eq!(diff.mode_change.as_deref(), Some("mode 100644 -> 100755"));
+    }
+
+    #[test]
+    fn decodes_quoted_non_ascii_paths() {
+        // git quotes paths that contain non-ASCII bytes (core.quotePath is on
+        // by default), with the a/ b/ prefix inside the quotes.
+        let text = "\
+diff --git \"a/\\346\\227\\245.txt\" \"b/\\346\\227\\245.txt\"
+--- \"a/\\346\\227\\245.txt\"
++++ \"b/\\346\\227\\245.txt\"
+@@ -1 +1 @@
+-old
++new
+";
+        let diff = parse(text, "\\346\\227\\245.txt");
+        assert_eq!(diff.path, "日.txt");
+        assert_eq!(diff.old_path.as_deref(), Some("日.txt"));
+    }
+
+    #[test]
+    fn decodes_quoted_paths_with_escapes() {
+        let text = "+++ \"b/quote\\\"name\\tfile.txt\"\n";
+        let diff = parse(text, "fallback");
+        assert_eq!(diff.path, "quote\"name\tfile.txt");
+    }
+
+    #[test]
+    fn strips_the_prefix_from_an_unquoted_path_with_spaces() {
+        let text = "+++ b/my file.txt\t2026-01-01\n";
+        let diff = parse(text, "fallback");
+        assert_eq!(diff.path, "my file.txt");
     }
 }
