@@ -507,7 +507,9 @@ impl Highlighter {
         if language == Language::Toml {
             let trimmed = line.trim_start();
             if trimmed.starts_with('[') {
-                let indent = line.len() - trimmed.len();
+                // `trim_start` can drop multi-byte whitespace (a full-width
+                // space, an NBSP), so count characters rather than bytes.
+                let indent = line.chars().count() - trimmed.chars().count();
                 push(&mut emitter, &chars[..indent], TokenKind::Plain);
                 push(&mut emitter, &chars[indent..], TokenKind::Property);
                 return emitter.finish();
@@ -1020,5 +1022,15 @@ mod tests {
         let tokens = highlight("notes.txt", "fn let 123");
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].0, TokenKind::Plain);
+    }
+
+    #[test]
+    fn toml_table_headers_survive_full_width_indentation() {
+        // `trim_start` strips multi-byte whitespace; counting bytes here used
+        // to slice past the end of the character vector.
+        let tokens = highlight("Cargo.toml", "\u{3000}\u{3000}\u{3000}[deps]\n");
+        let text: String = tokens.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(text, "\u{3000}\u{3000}\u{3000}[deps]");
+        assert_eq!(text_of(&tokens, TokenKind::Property), vec!["[deps]"]);
     }
 }
