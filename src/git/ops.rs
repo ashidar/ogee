@@ -216,17 +216,58 @@ fn move_to_trash(path: &Path) -> Result<()> {
 
     match fs::rename(path, &destination) {
         Ok(()) => Ok(()),
-        Err(_) => {
-            #[cfg(target_os = "linux")]
-            let _ = fs::remove_file(&info);
-            // Cross-device moves can fail; fall back to a real delete.
-            if path.is_dir() {
-                fs::remove_dir_all(path)
-            } else {
-                fs::remove_file(path)
+        Err(rename_error) => {
+            // A rename fails across file systems, for example when the
+            // repository is on an external volume and the Trash is on the home
+            // volume. Deleting outright would lose a file the UI promised to
+            // move to the Trash, so copy it and remove the source afterwards.
+            match copy_to_trash(path, &destination) {
+                Ok(()) => remove_source(path)
+                    .with_context(|| format!("failed to remove {}", path.display())),
+                Err(copy_error) => {
+                    #[cfg(target_os = "linux")]
+                    let _ = fs::remove_file(&info);
+                    // Remove whatever part of the copy exists.
+                    let _ = match fs::symlink_metadata(&destination) {
+                        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&destination),
+                        _ => fs::remove_file(&destination),
+                    };
+                    Err(rename_error).with_context(|| {
+                        format!(
+                            "could not move {} to the Trash (copying it failed too: {copy_error})",
+                            path.display()
+                        )
+                    })
+                }
             }
-            .with_context(|| format!("failed to remove {}", path.display()))
         }
+    }
+}
+
+/// Copy a file or directory so [`move_to_trash`] can fall back to a real
+/// removal when the Trash lives on another file system.
+fn copy_to_trash(from: &Path, to: &Path) -> std::io::Result<()> {
+    let metadata = fs::symlink_metadata(from)?;
+    #[cfg(unix)]
+    if metadata.file_type().is_symlink() {
+        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+    }
+    if metadata.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_to_trash(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    fs::copy(from, to).map(|_| ())
+}
+
+fn remove_source(path: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
     }
 }
 
