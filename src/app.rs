@@ -727,9 +727,13 @@ impl App {
                     .or_else(|| self.graph.first_commit())
                     .unwrap_or(0);
             }
-            Err(_) => {
-                self.graph = Graph::default();
-                self.graph_cursor = 0;
+            Err(err) => {
+                // Keep the last good graph: a failed `git log` (an index lock,
+                // for example) should not blank the commit list.
+                self.set_error(format!(
+                    "could not load the commit graph: {}",
+                    first_line(&err.to_string())
+                ));
             }
         }
     }
@@ -1951,10 +1955,15 @@ impl App {
             return;
         }
 
+        let mut reload_errors = Vec::new();
         for path in &report.changed {
             let absolute = self.repo.root().join(path);
-            let Ok(text) = std::fs::read_to_string(&absolute) else {
-                continue;
+            let text = match std::fs::read_to_string(&absolute) {
+                Ok(text) => text,
+                Err(err) => {
+                    reload_errors.push(format!("{path}: {err}"));
+                    continue;
+                }
             };
             if let Some(file) = self
                 .tabs
@@ -1976,6 +1985,11 @@ impl App {
 
         if !report.errors.is_empty() {
             self.set_error(format!("replace failed: {}", report.errors.join("; ")));
+        } else if !reload_errors.is_empty() {
+            self.set_error(format!(
+                "the files were replaced but could not be reloaded — reopen them: {}",
+                reload_errors.join("; ")
+            ));
         } else if report.occurrences > 0 {
             let mut message = format!(
                 "Replaced {} occurrence(s) in {} file(s)",
