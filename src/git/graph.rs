@@ -127,6 +127,10 @@ impl CommitDetail {
             "--format=",
             "--stat",
             "--patch",
+            // A merge has no diff of its own; show the change against its
+            // first parent instead of an empty panel.
+            "-m",
+            "--first-parent",
             hash,
         ])?;
         let text = String::from_utf8_lossy(&raw);

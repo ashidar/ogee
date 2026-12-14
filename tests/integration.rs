@@ -899,3 +899,27 @@ fn unstage_all_works_before_the_first_commit() {
             .all(|change| change.kind == Kind::Untracked)
     );
 }
+
+#[test]
+fn commit_detail_shows_the_patch_of_a_merge() {
+    let fixture = Fixture::new();
+    fixture.write("a.txt", "a\n");
+    fixture.commit("base");
+    fixture.git(&["checkout", "-q", "-b", "side"]);
+    fixture.write("b.txt", "b\n");
+    fixture.commit("side");
+    fixture.git(&["checkout", "-q", "main"]);
+    fixture.write("c.txt", "c\n");
+    fixture.commit("main");
+    fixture.git(&["merge", "--no-ff", "side", "-m", "merge"]);
+
+    let repo = fixture.repo();
+    let head = repo.read(&["rev-parse", "HEAD"]).expect("head");
+    let hash = String::from_utf8_lossy(&head).trim().to_string();
+    let detail = CommitDetail::load(&repo, &hash).expect("detail");
+    let patch = detail.diff.join("\n");
+    assert!(
+        patch.contains("b.txt") && patch.contains("+b"),
+        "a merge should be diffed against its first parent:\n{patch}"
+    );
+}

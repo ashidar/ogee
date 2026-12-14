@@ -72,10 +72,10 @@ impl Change {
             ('A', 'A') => "added by both",
             ('D', 'D') => "deleted by both",
             ('U', 'U') => "both modified",
-            ('U', 'A') => "added by us",
-            ('A', 'U') => "added by them",
+            ('A', 'U') => "added by us",
             ('D', 'U') => "deleted by us",
             ('U', 'D') => "deleted by them",
+            ('U', 'A') => "added by them",
             _ => match self.kind {
                 Kind::Untracked => "untracked",
                 Kind::Rename => "renamed",
@@ -377,5 +377,15 @@ mod tests {
             "1 .M N... 100644 100644 100644 aaa bbb f",
         ]);
         assert_eq!(status.entries.len(), 1);
+    }
+
+    #[test]
+    fn describes_both_added_sides_the_way_git_does() {
+        let status = parse_str(&[
+            "u AU N... 100644 100644 100644 100644 aaaa bbbb cccc ours.txt",
+            "u UA N... 100644 100644 100644 100644 aaaa bbbb cccc theirs.txt",
+        ]);
+        assert_eq!(status.entries[0].description(), "added by us");
+        assert_eq!(status.entries[1].description(), "added by them");
     }
 }
