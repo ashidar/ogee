@@ -214,7 +214,9 @@ Files opened from the Explorer are editable: they open in edit mode, `Ctrl+S`
 saves, `Esc` switches to view mode, and `Enter` returns to editing. Clicking in
 the body places the caret under the pointer and starts editing there; drag with
 the mouse or hold Shift and use the arrows to select text, then `Ctrl+C` copies
-it. Copying goes through the platform helper (`pbcopy`, `wl-copy`, `xclip` or
+it. Dragging to the top or bottom edge scrolls the view while the pointer rests
+there, and the wheel keeps extending the selection under the pointer. Copying
+goes through the platform helper (`pbcopy`, `wl-copy`, `xclip` or
 `xsel`) and falls back to the OSC 52 escape sequence. Quitting with unsaved
 files asks whether to save or discard them.
 

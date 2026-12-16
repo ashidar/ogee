@@ -155,6 +155,11 @@ pub enum SearchButton {
 
 pub const ACTIVITY_WIDTH: u16 = 6;
 
+/// How often a drag held at the top or bottom edge scrolls the file view. It
+/// is also the event poll interval while a file selection is being dragged, so
+/// holding the pointer still keeps scrolling.
+const FILE_DRAG_SCROLL_INTERVAL: Duration = Duration::from_millis(40);
+
 /// A tab in the main editor area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TabKind {
@@ -490,6 +495,12 @@ pub struct App {
     pub hover_diff_divider: bool,
     pub resizing_diff: bool,
     selecting_file: bool,
+    /// Pointer position of the file text drag, kept so the view can scroll
+    /// while the pointer rests at an edge and the selection can follow the
+    /// wheel.
+    file_drag: Option<Position>,
+    /// When the edge of the file view was last auto-scrolled.
+    file_drag_scrolled_at: Instant,
     selecting_diff_text: bool,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
@@ -604,6 +615,8 @@ impl App {
             hover_diff_divider: false,
             resizing_diff: false,
             selecting_file: false,
+            file_drag: None,
+            file_drag_scrolled_at: Instant::now(),
             selecting_diff_text: false,
             hover_graph: None,
             graph_offset: 0,
@@ -891,6 +904,9 @@ impl App {
 
         let mut input = Input::default();
         input.set(&text);
+        // Open at the top of the file: leaving the caret at the end would show
+        // the last screenful and make scrolling down look broken.
+        input.goto_line(0);
         let mut tab = Tab::new(kind, false);
         tab.file = Some(FileTab {
             path: path.to_string(),
@@ -954,8 +970,42 @@ impl App {
         self.file_editing = true;
     }
 
-    /// Extend a drag selection started by [`App::place_file_cursor`].
-    fn extend_file_selection(&mut self, position: Position) {
+    /// Scroll the active file view by `delta` visual lines.
+    fn scroll_active_file(&mut self, delta: isize) -> bool {
+        let Some(index) = self.active_tab else {
+            return false;
+        };
+        let Some(file) = self.tabs[index].file.as_mut() else {
+            return false;
+        };
+        if delta > 0 {
+            file.offset = file.offset.saturating_add(delta as usize);
+        } else {
+            file.offset = file.offset.saturating_sub(delta.unsigned_abs());
+        }
+        // Keep the view where the scroll put it instead of snapping back to
+        // the caret on the next frame.
+        file.scroll_hold = true;
+        true
+    }
+
+    /// Visual row under `position` for the current scroll offset. A pointer at
+    /// or past an edge pins the caret to the first or last visible line, so a
+    /// held drag keeps selecting as the view scrolls.
+    fn file_row_at(&self, position: Position, offset: usize, text: Rect) -> usize {
+        let last = text.y + text.height.saturating_sub(1);
+        if position.y <= text.y {
+            offset
+        } else if position.y >= last {
+            offset + text.height.saturating_sub(1) as usize
+        } else {
+            offset + (position.y - text.y) as usize
+        }
+    }
+
+    /// Put the end of the active file selection under `position` without
+    /// scrolling. The anchor stays where the drag started.
+    fn place_file_selection_cursor(&mut self, position: Position) {
         let Some(index) = self.active_tab else {
             return;
         };
@@ -969,17 +1019,48 @@ impl App {
         if file.selection.is_none() {
             return;
         }
-        let offset = file.offset;
+        let row = self.file_row_at(position, file.offset, text);
         let x = position
             .x
             .clamp(text.x, text.x + text.width.saturating_sub(1));
-        let y = position
-            .y
-            .clamp(text.y, text.y + text.height.saturating_sub(1));
-        let row = offset + (y - text.y) as usize;
         let column = (x - text.x) as usize;
         if let Some(file) = self.tabs[index].file.as_mut() {
             file.input.move_to_visual(text.width as usize, row, column);
+        }
+    }
+
+    /// Extend a drag selection started by [`App::place_file_cursor`].
+    fn extend_file_selection(&mut self, position: Position) {
+        self.place_file_selection_cursor(position);
+    }
+
+    /// Scroll the view while a drag selection is held at the top or bottom
+    /// edge, and keep the selection end pinned to that edge.
+    fn auto_scroll_file_selection(&mut self) {
+        if !self.selecting_file {
+            return;
+        }
+        let Some(position) = self.file_drag else {
+            return;
+        };
+        let text = self.hits.file_text;
+        if text.height == 0 {
+            return;
+        }
+        let last = text.y + text.height.saturating_sub(1);
+        let delta = if position.y <= text.y {
+            -1
+        } else if position.y >= last {
+            1
+        } else {
+            return;
+        };
+        if self.file_drag_scrolled_at.elapsed() < FILE_DRAG_SCROLL_INTERVAL {
+            return;
+        }
+        if self.scroll_active_file(delta) {
+            self.file_drag_scrolled_at = Instant::now();
+            self.extend_file_selection(position);
         }
     }
 
@@ -3041,17 +3122,7 @@ impl App {
                         (self.diff_offset as isize + delta).clamp(0, max as isize) as usize;
                     return;
                 }
-                if let Some(index) = self.active_tab
-                    && let Some(file) = self.tabs[index].file.as_mut()
-                {
-                    if delta > 0 {
-                        file.offset = file.offset.saturating_add(delta as usize);
-                    } else {
-                        file.offset = file.offset.saturating_sub(delta.unsigned_abs());
-                    }
-                    // Keep the view where the wheel put it instead of snapping
-                    // back to the caret on the next frame.
-                    file.scroll_hold = true;
+                if self.scroll_active_file(delta) {
                     return;
                 }
                 if self.diff_rows.is_empty() {
@@ -3277,6 +3348,7 @@ impl App {
                 self.resizing_sidebar = false;
                 self.resizing_diff = false;
                 self.selecting_file = false;
+                self.file_drag = None;
                 self.selecting_diff_text = false;
                 self.on_click(mouse.column, mouse.row);
             }
@@ -3294,6 +3366,7 @@ impl App {
                     self.sidebar_width = Some(width);
                     self.hover_divider = true;
                 } else if self.selecting_file {
+                    self.file_drag = Some(position);
                     self.extend_file_selection(position);
                 } else if self.selecting_diff_text {
                     self.extend_diff_text_selection(position);
@@ -3310,6 +3383,7 @@ impl App {
                 }
                 if self.selecting_file {
                     self.selecting_file = false;
+                    self.file_drag = None;
                     self.settle_file_selection();
                 }
                 self.selecting_diff_text = false;
@@ -3902,6 +3976,7 @@ impl App {
             if self.active_file_tab().is_some() {
                 self.place_file_cursor(position);
                 self.selecting_file = true;
+                self.file_drag = Some(position);
                 return;
             }
             if self.active_image_tab().is_some() {
@@ -3999,6 +4074,19 @@ impl App {
         self.hover_explorer_action = None;
         let position = Position::new(column, row);
 
+        // While file text is being dragged, the wheel scrolls the view and the
+        // selection end follows the pointer. Without this the view moved but
+        // the selected region stayed behind.
+        if self.selecting_file && self.active_file_tab().is_some() {
+            self.focus = Focus::Diff;
+            self.editing = false;
+            self.scroll_active_file(delta);
+            if let Some(position) = self.file_drag {
+                self.extend_file_selection(position);
+            }
+            return;
+        }
+
         if self
             .hits
             .search_rows
@@ -4094,6 +4182,7 @@ impl App {
     fn tick(&mut self) {
         self.poll_sync();
         self.poll_search();
+        self.auto_scroll_file_selection();
         if self.search_pending
             && self.activity == Activity::Search
             && self.search_last_edit.elapsed() >= Duration::from_millis(200)
@@ -4126,7 +4215,12 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
     loop {
         terminal.draw(|frame| ui::draw(frame, &mut app))?;
 
-        if event::poll(Duration::from_millis(100))?
+        let timeout = if app.selecting_file {
+            FILE_DRAG_SCROLL_INTERVAL
+        } else {
+            Duration::from_millis(100)
+        };
+        if event::poll(timeout)?
             && let event = event::read()?
         {
             match event {
@@ -4736,6 +4830,108 @@ mod tests {
         app.tabs.clear();
         app.request_delete("note.md", false);
         assert!(matches!(app.confirm, Some(Confirm::Delete { .. })));
+    }
+
+    fn file_selection_app(dir: &Path) -> App {
+        let text: String = (1..=100).map(|line| format!("line {line}\n")).collect();
+        std::fs::write(dir.join("a.txt"), text).expect("file");
+        let mut app = plain_app(dir);
+        app.open_file_tab("a.txt");
+        app.hits.diff = Rect::new(40, 1, 60, 28);
+        app.hits.file_text = Rect::new(44, 2, 56, 27);
+        app
+    }
+
+    fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn opening_a_file_starts_at_the_top() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let app = file_selection_app(dir.path());
+        let file = app.active_file_tab().expect("file");
+        assert_eq!(file.input.cursor(), 0);
+        assert_eq!(file.offset, 0);
+    }
+
+    #[test]
+    fn dragging_at_the_bottom_edge_scrolls_and_extends_the_selection() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = file_selection_app(dir.path());
+
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 45, 3));
+        let start = app
+            .active_file_tab()
+            .map(|file| file.input.cursor())
+            .expect("file");
+
+        // The last visible row: the caret follows the pointer, but the drag
+        // itself leaves the view alone.
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 45, 28));
+        let file = app.active_file_tab().expect("file");
+        assert_eq!(file.offset, 0);
+        let dragged = file.selection_range().expect("selection");
+        assert!(dragged.1 > start);
+
+        // Holding the pointer there scrolls on the next tick.
+        app.file_drag_scrolled_at = Instant::now() - FILE_DRAG_SCROLL_INTERVAL;
+        app.auto_scroll_file_selection();
+        let file = app.active_file_tab().expect("file");
+        assert_eq!(file.offset, 1);
+        let scrolled = file.selection_range().expect("selection");
+        assert!(scrolled.1 > dragged.1);
+
+        app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 45, 28));
+        assert!(!app.selecting_file);
+        assert!(
+            app.active_file_tab()
+                .and_then(|file| file.selection_range())
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn the_wheel_extends_the_selection_while_dragging() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = file_selection_app(dir.path());
+
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 45, 3));
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 45, 10));
+        let before = app
+            .active_file_tab()
+            .and_then(|file| file.selection_range())
+            .expect("selection");
+
+        app.on_mouse(mouse(MouseEventKind::ScrollDown, 45, 10));
+        let file = app.active_file_tab().expect("file");
+        assert_eq!(file.offset, 3);
+        let after = file.selection_range().expect("selection");
+        assert!(after.1 > before.1);
+    }
+
+    #[test]
+    fn the_wheel_leaves_a_released_selection_alone() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = file_selection_app(dir.path());
+
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 45, 3));
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 45, 10));
+        app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 45, 10));
+        let before = app
+            .active_file_tab()
+            .and_then(|file| file.selection_range())
+            .expect("selection");
+
+        app.on_mouse(mouse(MouseEventKind::ScrollDown, 45, 10));
+        let file = app.active_file_tab().expect("file");
+        assert_eq!(file.offset, 3);
+        assert_eq!(file.selection_range(), Some(before));
     }
 }
 

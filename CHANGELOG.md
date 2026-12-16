@@ -5,6 +5,16 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Fixed
+
+- Dragging a text selection to the top or bottom edge of the file editor
+  scrolls the view while the pointer rests there, and the wheel extends the
+  selection under the pointer instead of leaving it behind.
+- Files opened from the Explorer start at the top instead of scrolled to the
+  last screenful.
+
 ## [1.2.3] - 2026-12-14
 
 ### Fixed
