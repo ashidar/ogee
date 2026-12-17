@@ -9,6 +9,7 @@ pub mod app;
 pub mod clipboard;
 pub mod config;
 pub mod explorer;
+pub mod file_search;
 pub mod git;
 pub mod image_preview;
 pub mod input;

@@ -116,6 +116,8 @@ opening a folder starts in the file tree.
 | `enter` | resume editing an open file |
 | `esc` | leave file editing and return to view mode |
 | `shift+arrows` | extend a text selection |
+| `ctrl+f` | find in the active file's buffer, including unsaved edits |
+| `enter` / `shift+enter` | while finding: next / previous match |
 | `ctrl+s` | save the active file |
 | `ctrl+c` | copy the selection, or force quit when there is none |
 | `tab` | switch between the file tree / change list and the editor |
@@ -211,7 +213,11 @@ and very large result sets are capped so the UI stays responsive.
 ## Editor
 
 Files opened from the Explorer are editable: they open in edit mode, `Ctrl+S`
-saves, `Esc` switches to view mode, and `Enter` returns to editing. Clicking in
+saves, `Esc` switches to view mode, and `Enter` returns to editing. With the
+caret in the file, `Ctrl+F` opens a find bar that searches the whole in-memory
+buffer (including unsaved edits and text outside the current screen); `Enter`
+and `Shift+Enter` move between matches and `Esc` closes the bar. The
+project-wide Search activity stays on `Ctrl+Shift+F`. Clicking in
 the body places the caret under the pointer and starts editing there; drag with
 the mouse or hold Shift and use the arrows to select text, then `Ctrl+C` copies
 it. Dragging to the top or bottom edge scrolls the view while the pointer rests

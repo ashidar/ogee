@@ -5,6 +5,15 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Added
+
+- `Ctrl+F` with the caret in an open file searches that file's in-memory
+  buffer, including unsaved edits and text outside the visible screen.
+  `Enter`/`Shift+Enter` cycle through matches and `Esc` closes the find bar.
+  Project-wide search remains on `Ctrl+Shift+F`.
+
 ## [1.2.4] - 2026-12-16
 
 ### Fixed

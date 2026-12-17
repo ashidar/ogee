@@ -56,8 +56,10 @@ og — keys
   enter              apply a rename, esc cancels it
   shift+arrows       extend the text selection
   ctrl+c             copy the selection (otherwise force quit)
+  ctrl+f             find in the active file (buffer, not just the screen)
+  enter / shift+enter  next / previous match
   ctrl+s             save the active file
-  esc                leave file editing
+  esc                close find / leave file editing
 
   search
   tab                query → replace → include → exclude

@@ -19,6 +19,7 @@ use ratatui::layout::{Position, Rect};
 
 use crate::config::{Config, IconStyle};
 use crate::explorer::Explorer;
+use crate::file_search;
 use crate::git::Repo;
 use crate::git::diff::{self, FileDiff, Side};
 use crate::git::graph::{CommitDetail, Graph};
@@ -198,6 +199,40 @@ impl FileTab {
     pub fn selected_text(&self) -> Option<String> {
         let (start, end) = self.selection_range()?;
         Some(self.input.text_range(start, end))
+    }
+}
+
+/// Find-in-file state for the editor.
+#[derive(Debug, Default)]
+pub struct FileFind {
+    pub query: Input,
+    pub open: bool,
+    /// Character ranges of every match in the buffer, in order.
+    pub matches: Vec<(usize, usize)>,
+    /// Index into [`FileFind::matches`] that Enter last landed on.
+    pub current: Option<usize>,
+    /// Buffer offset a query change searches from. Typing a query does not
+    /// move it, so refining the query keeps the same starting point.
+    anchor: usize,
+}
+
+impl FileFind {
+    pub fn current_match(&self) -> Option<(usize, usize)> {
+        self.current
+            .and_then(|index| self.matches.get(index).copied())
+    }
+
+    /// Whether `offset` is inside a match, and whether it is the current one.
+    pub fn match_at(&self, offset: usize) -> Option<bool> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        let position = self
+            .matches
+            .partition_point(|(start, _)| *start <= offset)
+            .checked_sub(1)?;
+        let (start, end) = self.matches[position];
+        (offset >= start && offset < end).then_some(self.current == Some(position))
     }
 }
 
@@ -456,6 +491,7 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active_tab: Option<usize>,
     pub file_editing: bool,
+    pub file_find: FileFind,
     pub diff: Option<FileDiff>,
     pub diff_error: Option<String>,
     pub diff_rows: Vec<DiffRow>,
@@ -576,6 +612,7 @@ impl App {
             tabs: Vec::new(),
             active_tab: None,
             file_editing: false,
+            file_find: FileFind::default(),
             diff: None,
             diff_error: None,
             diff_rows: Vec::new(),
@@ -1223,6 +1260,7 @@ impl App {
     }
 
     fn activate_tab(&mut self, index: usize) {
+        self.file_find.open = false;
         if index >= self.tabs.len() {
             self.active_tab = None;
             return;
@@ -1386,6 +1424,9 @@ impl App {
         }
         let was_active = self.active_tab == Some(index);
         self.tabs.remove(index);
+        if was_active {
+            self.file_find.open = false;
+        }
         if self.tabs.is_empty() {
             self.active_tab = None;
             self.file_editing = false;
@@ -1422,6 +1463,7 @@ impl App {
     fn set_activity(&mut self, activity: Activity) {
         self.activity = activity;
         self.focus = Focus::Changes;
+        self.file_find.open = false;
         self.editing = false;
         self.file_editing = false;
         self.menu_open = false;
@@ -1817,6 +1859,129 @@ impl App {
                 self.set_error("The search worker ended unexpectedly".to_string());
             }
             Err(TryRecvError::Empty) => {}
+        }
+    }
+
+    /// Open find-in-file with the caret as the starting point. The query is
+    /// kept between openings, so repeating Ctrl+F searches for the same text.
+    fn open_file_find(&mut self) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let Some(file) = self.tabs.get(index).and_then(|tab| tab.file.as_ref()) else {
+            return;
+        };
+        self.file_find.anchor = file.input.cursor();
+        self.file_find.open = true;
+        self.refresh_file_find();
+    }
+
+    /// Recompute the matches for the current query against the buffer and put
+    /// the caret on the first match at or after the anchor.
+    fn refresh_file_find(&mut self) {
+        let Some(index) = self.active_tab else {
+            self.file_find.open = false;
+            return;
+        };
+        let Some(file) = self.tabs.get(index).and_then(|tab| tab.file.as_ref()) else {
+            self.file_find.open = false;
+            return;
+        };
+        let text = file.input.text();
+        let query = self.file_find.query.text();
+        let matches = file_search::matches(&text, &query);
+        let current = if matches.is_empty() {
+            None
+        } else {
+            // A match that covers the anchor counts, so opening find with the
+            // caret inside a word lands on that word instead of the next one.
+            let position = matches.partition_point(|(_, end)| *end <= self.file_find.anchor);
+            Some(if position >= matches.len() {
+                0
+            } else {
+                position
+            })
+        };
+        self.file_find.matches = matches;
+        self.file_find.current = current;
+        self.scroll_to_file_find(index);
+    }
+
+    /// Move from match to match; `forward` wraps at the ends.
+    fn step_file_find(&mut self, forward: bool) {
+        let len = self.file_find.matches.len();
+        if len == 0 {
+            return;
+        }
+        let current = self.file_find.current.unwrap_or(0);
+        let next = if forward {
+            (current + 1) % len
+        } else {
+            (current + len - 1) % len
+        };
+        self.file_find.current = Some(next);
+        self.file_find.anchor = self.file_find.matches[next].0;
+        if let Some(index) = self.active_tab {
+            self.scroll_to_file_find(index);
+        }
+    }
+
+    /// Put the file caret on the current match and scroll its visual line into
+    /// view. Only the active file's in-memory buffer is touched.
+    fn scroll_to_file_find(&mut self, index: usize) {
+        let Some((start, _)) = self.file_find.current_match() else {
+            return;
+        };
+        let width = if self.hits.file_text.width == 0 {
+            80
+        } else {
+            self.hits.file_text.width as usize
+        };
+        let Some(file) = self.tabs.get_mut(index).and_then(|tab| tab.file.as_mut()) else {
+            return;
+        };
+        file.input.move_to(start);
+        file.selection = None;
+        file.scroll_hold = false;
+        let (lines, _) = file.input.layout_with_source(width);
+        let visual = lines
+            .iter()
+            .rposition(|line| line.index <= start)
+            .unwrap_or(0);
+        file.offset = visual.saturating_sub(2);
+    }
+
+    fn handle_file_find_key(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+
+        match key.code {
+            KeyCode::Esc => self.file_find.open = false,
+            KeyCode::Enter => self.step_file_find(!shift),
+            KeyCode::Down => self.step_file_find(true),
+            KeyCode::Up => self.step_file_find(false),
+            KeyCode::Char('u') if control => {
+                self.file_find.query.clear();
+                self.refresh_file_find();
+            }
+            KeyCode::Char(ch) if !control && !alt => {
+                self.file_find.query.insert(ch);
+                self.refresh_file_find();
+            }
+            KeyCode::Backspace => {
+                self.file_find.query.backspace();
+                self.refresh_file_find();
+            }
+            KeyCode::Delete => {
+                self.file_find.query.delete();
+                self.refresh_file_find();
+            }
+            KeyCode::Left => self.file_find.query.left(),
+            KeyCode::Right => self.file_find.query.right(),
+            KeyCode::Home => self.file_find.query.home(),
+            KeyCode::End => self.file_find.query.end(),
+            _ => {}
         }
     }
 
@@ -2346,6 +2511,23 @@ impl App {
 
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
             self.save_active_file();
+            return Ok(());
+        }
+
+        // Ctrl+F belongs to the file that has the caret: search its buffer
+        // instead of switching to the project-wide Search activity.
+        let find_in_file = self.focus == Focus::Diff && self.active_file_tab().is_some();
+        if self.file_find.open && find_in_file {
+            self.handle_file_find_key(key);
+            return Ok(());
+        }
+        if find_in_file
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::SHIFT)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+            && matches!(key.code, KeyCode::Char('f' | 'F'))
+        {
+            self.open_file_find();
             return Ok(());
         }
 
@@ -3332,6 +3514,9 @@ impl App {
         let position = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                // Clicking anywhere leaves the find bar; the click then does
+                // its normal job, including placing the caret in the file.
+                self.file_find.open = false;
                 if self.hits.sidebar_divider.contains(position) {
                     self.resizing_sidebar = true;
                     self.resizing_diff = false;
@@ -4609,6 +4794,115 @@ mod tests {
 
         app.on_key(left).expect("key");
         assert_eq!(app.explorer.selected_entry().unwrap().path, "src");
+    }
+
+    #[test]
+    fn ctrl_f_searches_the_whole_open_file_buffer() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("big.txt"),
+            "top line\nthe needle is far below\nand another needle\n",
+        )
+        .expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("big.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = true;
+        if let Some(index) = app.active_tab {
+            app.tabs[index]
+                .file
+                .as_mut()
+                .expect("file")
+                .input
+                .move_to(0);
+        }
+
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL))
+            .expect("key");
+        assert!(app.file_find.open);
+        for ch in "needle".chars() {
+            app.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE))
+                .expect("key");
+        }
+
+        // Both occurrences are found even though the second one is far below
+        // the first screenful of the buffer.
+        assert_eq!(app.file_find.matches.len(), 2);
+        assert_eq!(app.file_find.current, Some(0));
+        assert_eq!(app.active_file_tab().expect("file").input.cursor(), 13);
+
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .expect("key");
+        assert_eq!(app.file_find.current, Some(1));
+        let second = app.file_find.matches[1].0;
+        assert_eq!(app.active_file_tab().expect("file").input.cursor(), second);
+
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT))
+            .expect("key");
+        assert_eq!(app.file_find.current, Some(0));
+
+        app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .expect("key");
+        assert!(!app.file_find.open);
+        assert_eq!(app.active_file_tab().expect("file").input.cursor(), 13);
+    }
+
+    #[test]
+    fn find_bar_is_drawn_above_the_file_text() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("a.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = true;
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL))
+            .expect("key");
+        for ch in "two".chars() {
+            app.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE))
+                .expect("key");
+        }
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
+        terminal
+            .draw(|frame| ui::draw(frame, &mut app))
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        let mut screen = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                screen.push_str(buffer[(x, y)].symbol());
+            }
+            screen.push('\n');
+        }
+
+        assert!(screen.contains("Find"), "find bar missing:\n{screen}");
+        assert!(screen.contains("1 / 1"), "match count missing:\n{screen}");
+        let highlighted = (0..buffer.area.height)
+            .flat_map(|y| (0..buffer.area.width).map(move |x| (x, y)))
+            .any(|(x, y)| buffer[(x, y)].symbol() == "t" && buffer[(x, y)].bg == app.theme.accent);
+        assert!(highlighted, "current match not highlighted:\n{screen}");
+    }
+
+    #[test]
+    fn ctrl_f_finds_in_a_file_that_is_only_being_viewed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("a.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = false;
+
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL))
+            .expect("key");
+        assert!(app.file_find.open);
+        assert_eq!(app.activity, Activity::Files);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE))
+            .expect("key");
+        assert_eq!(app.file_find.matches, vec![(4, 5)]);
     }
 
     #[test]

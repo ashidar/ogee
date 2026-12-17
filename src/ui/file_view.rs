@@ -5,12 +5,12 @@ use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, FileTab, Focus};
+use crate::app::{App, FileFind, FileTab, Focus};
 use crate::input::{TAB_WIDTH, VisualLine};
 use crate::syntax::{Highlighter, Language, TokenKind};
-use crate::ui::{right_align, theme::Theme};
+use crate::ui::{pad_spans, right_align, theme::Theme};
 
 /// Files larger than this are shown as plain text; highlighting them on every
 /// frame would be far more expensive than it is useful.
@@ -25,14 +25,19 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         return;
     };
 
-    let rows = Layout::vertical([
-        Constraint::Length(1), // toolbar
-        Constraint::Min(1),    // content
-    ])
-    .split(area);
+    let find_open = app.file_find.open && app.focus == Focus::Diff;
+    let mut constraints = vec![Constraint::Length(1)]; // toolbar
+    if find_open {
+        constraints.push(Constraint::Length(1)); // find bar
+    }
+    constraints.push(Constraint::Min(1)); // content
+    let rows = Layout::vertical(constraints).split(area);
     draw_toolbar(frame, rows[0], &theme, file, app);
+    if find_open && let Some(cursor) = draw_find_bar(frame, rows[1], &theme, app) {
+        frame.set_cursor_position(cursor);
+    }
 
-    let body = rows[1];
+    let body = rows[rows.len() - 1];
     if body.width == 0 || body.height == 0 {
         return;
     }
@@ -61,7 +66,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let max_offset = lines.len().saturating_sub(height);
     offset = offset.min(max_offset);
 
-    let rendered = render_lines(file, &lines, offset, height, &theme);
+    let find = find_open.then_some(&app.file_find);
+    let rendered = render_lines(file, &lines, offset, height, &theme, find);
 
     if let Some(tab) = app.tabs.get_mut(index)
         && let Some(file) = tab.file.as_mut()
@@ -86,7 +92,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         text_area,
     );
 
-    if app.file_editing && app.focus == Focus::Diff && app.confirm.is_none() {
+    if app.file_editing && app.focus == Focus::Diff && !find_open && app.confirm.is_none() {
         // The caret may be scrolled out of view while the text is being read.
         if cursor_row >= offset && cursor_row < offset + height {
             let row = cursor_row - offset;
@@ -147,6 +153,7 @@ fn render_lines(
     offset: usize,
     height: usize,
     theme: &Theme,
+    find: Option<&FileFind>,
 ) -> Vec<Line<'static>> {
     let language = Language::from_path(&file.path);
     let highlight = language != Language::Plain && file.original.len() <= HIGHLIGHT_LIMIT;
@@ -185,6 +192,7 @@ fn render_lines(
             let mut run = String::new();
             let mut run_kind = TokenKind::Plain;
             let mut run_selected = false;
+            let mut run_match = 0u8;
             let mut column = 0usize;
             for (position, ch) in line.chars.iter().enumerate() {
                 let kind = styles
@@ -193,14 +201,21 @@ fn render_lines(
                     .unwrap_or(TokenKind::Plain);
                 let index = line.index + position;
                 let selected = selection.is_some_and(|(start, end)| index >= start && index < end);
-                if !run.is_empty() && (kind != run_kind || selected != run_selected) {
+                let match_state = find
+                    .and_then(|find| find.match_at(index))
+                    .map(|current| if current { 2 } else { 1 })
+                    .unwrap_or(0);
+                if !run.is_empty()
+                    && (kind != run_kind || selected != run_selected || match_state != run_match)
+                {
                     spans.push(Span::styled(
                         std::mem::take(&mut run),
-                        token_style(theme, run_kind, run_selected),
+                        token_style(theme, run_kind, run_selected, run_match),
                     ));
                 }
                 run_kind = kind;
                 run_selected = selected;
+                run_match = match_state;
                 // ratatui drops control characters, so draw a tab as the spaces
                 // it occupies; `Input` counts the same width for the caret.
                 if *ch == '\t' {
@@ -215,7 +230,7 @@ fn render_lines(
             if !run.is_empty() {
                 spans.push(Span::styled(
                     run,
-                    token_style(theme, run_kind, run_selected),
+                    token_style(theme, run_kind, run_selected, run_match),
                 ));
             }
             Line::from(spans)
@@ -223,12 +238,16 @@ fn render_lines(
         .collect()
 }
 
-fn token_style(theme: &Theme, kind: TokenKind, selected: bool) -> Style {
+fn token_style(theme: &Theme, kind: TokenKind, selected: bool, match_state: u8) -> Style {
     let style = theme.token(kind);
-    if selected {
-        style.bg(theme.text_selection)
-    } else {
-        style
+    match match_state {
+        2 => style
+            .fg(theme.selection_text)
+            .bg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+        1 => style.fg(theme.search_match_fg).bg(theme.search_match_bg),
+        _ if selected => style.bg(theme.text_selection),
+        _ => style,
     }
 }
 
@@ -252,9 +271,9 @@ fn draw_toolbar(
         ));
     }
     let hints = if app.file_editing {
-        "ctrl+s save   esc view mode   "
+        "ctrl+f find   ctrl+s save   esc view mode   "
     } else {
-        "enter edit   "
+        "enter edit   ctrl+f find   "
     };
     right_align(
         &mut spans,
@@ -266,6 +285,120 @@ fn draw_toolbar(
         Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.editor_bg)),
         area,
     );
+}
+
+/// Single-line find bar drawn above the file text. Returns the cursor cell for
+/// the query field, since the file caret is hidden while the bar is open.
+fn draw_find_bar(frame: &mut Frame, area: Rect, theme: &Theme, app: &App) -> Option<Position> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    let background = theme.input_bg_focus;
+    frame.render_widget(
+        Block::default().style(Style::default().bg(background)),
+        area,
+    );
+
+    let prefix = " Find ";
+    let prefix_width = UnicodeWidthStr::width(prefix);
+    let count = if app.file_find.matches.is_empty() {
+        if app.file_find.query.is_empty() {
+            String::new()
+        } else {
+            "no matches".to_string()
+        }
+    } else {
+        let current = app.file_find.current.unwrap_or(0);
+        format!("{} / {}", current + 1, app.file_find.matches.len())
+    };
+    let hint = if area.width as usize >= 72 {
+        "enter next · shift+enter prev · esc close"
+    } else {
+        "esc close"
+    };
+    let status = if count.is_empty() {
+        hint.to_string()
+    } else {
+        format!("{count}  {hint}")
+    };
+    let status_width = UnicodeWidthStr::width(status.as_str());
+    let show_status = area.width as usize >= prefix_width + status_width + 8;
+    let text_width = (area.width as usize)
+        .saturating_sub(prefix_width)
+        .saturating_sub(if show_status { status_width + 2 } else { 1 })
+        .max(1);
+
+    let mut spans = vec![Span::styled(
+        prefix,
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    )];
+    let text_x = area.x + prefix_width as u16;
+    let cursor = if app.file_find.query.is_empty() {
+        let mut placeholder = vec![Span::styled(
+            "search in file",
+            Style::default()
+                .fg(theme.dim)
+                .add_modifier(Modifier::ITALIC),
+        )];
+        pad_spans(&mut placeholder, text_width, Style::default());
+        spans.extend(placeholder);
+        Some(Position::new(
+            text_x.min(area.x + area.width.saturating_sub(1)),
+            area.y,
+        ))
+    } else {
+        let text = app.file_find.query.text();
+        let chars: Vec<char> = text.chars().collect();
+        let cursor_index = app.file_find.query.cursor().min(chars.len());
+        let cursor_x: usize = chars[..cursor_index].iter().map(|ch| char_width(*ch)).sum();
+        let mut start = 0usize;
+        let mut start_x = 0usize;
+        while start < cursor_index && cursor_x - start_x >= text_width {
+            start_x += char_width(chars[start]);
+            start += 1;
+        }
+        let mut visible = String::new();
+        let mut used = 0usize;
+        for ch in chars.iter().skip(start) {
+            let size = char_width(*ch);
+            if used + size > text_width {
+                break;
+            }
+            visible.push(*ch);
+            used += size;
+        }
+        let mut query_spans = vec![Span::styled(visible, Style::default().fg(theme.text))];
+        pad_spans(&mut query_spans, text_width, Style::default());
+        spans.extend(query_spans);
+        let column = cursor_x.saturating_sub(start_x).min(text_width - 1);
+        Some(Position::new(
+            (text_x + column as u16).min(area.x + area.width.saturating_sub(1)),
+            area.y,
+        ))
+    };
+
+    if show_status {
+        pad_spans(
+            &mut spans,
+            area.width as usize - status_width,
+            Style::default(),
+        );
+        spans.push(Span::styled(status, Style::default().fg(theme.dim)));
+    } else {
+        pad_spans(&mut spans, area.width as usize, Style::default());
+    }
+
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::default().bg(background)),
+        area,
+    );
+    cursor
+}
+
+fn char_width(ch: char) -> usize {
+    UnicodeWidthChar::width(ch).unwrap_or(0).max(1)
 }
 
 #[cfg(test)]
@@ -294,7 +427,7 @@ mod tests {
         let file = file("main.rs", "fn main() { let x = 1; }");
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::Dark);
-        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         let colours: Vec<Color> = rows[0]
             .spans
             .iter()
@@ -310,7 +443,7 @@ mod tests {
         let (lines, _) = file.input.layout_with_source(8);
         assert!(lines.len() > 1);
         let theme = Theme::for_kind(ThemeKind::Dark);
-        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         for row in rows {
             for span in row.spans {
                 if !span.content.trim().is_empty() {
@@ -325,7 +458,7 @@ mod tests {
         let file = file("notes.txt", "fn main");
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::Dark);
-        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         assert_eq!(rows[0].spans.len(), 1);
         assert_eq!(rows[0].spans[0].content, "fn main");
         assert_eq!(rows[0].spans[0].style.fg, Some(theme.text));
@@ -377,7 +510,7 @@ mod tests {
 
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::Dark);
-        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         let selected = rows
             .iter()
             .flat_map(|row| &row.spans)
@@ -395,7 +528,7 @@ mod tests {
         let file = file("main.go", "\tfn main() {}");
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::Dark);
-        let rows = render_lines(&file, &lines, 0, 10, &theme);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         let text: String = rows[0]
             .spans
             .iter()

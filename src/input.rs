@@ -59,6 +59,11 @@ impl Input {
         self.cursor = self.chars.len();
     }
 
+    /// Move the cursor to a character offset, clamped to the buffer.
+    pub fn move_to(&mut self, index: usize) {
+        self.cursor = index.min(self.chars.len());
+    }
+
     pub fn clear(&mut self) {
         self.chars.clear();
         self.cursor = 0;
@@ -407,6 +412,16 @@ mod tests {
             lines.iter().map(|line| line.index).collect::<Vec<_>>(),
             vec![0, 5, 9]
         );
+    }
+
+    #[test]
+    fn move_to_clamps_the_character_offset() {
+        let mut input = Input::default();
+        input.set("abcd");
+        input.move_to(2);
+        assert_eq!(input.cursor(), 2);
+        input.move_to(99);
+        assert_eq!(input.cursor(), 4);
     }
 
     #[test]
