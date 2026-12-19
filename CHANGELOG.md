@@ -5,6 +5,17 @@ All notable changes to ongit are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Added
+
+- Partial text selection works in the inline diff layout as well as
+  side-by-side. Drag across diff lines and `Ctrl+C` copies them without line
+  numbers.
+- Dragging a diff selection to the top or bottom edge scrolls the view while
+  the pointer rests there, and the wheel extends the selection, matching the
+  file editor. In the inline layout the line numbers stay out of the selection.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

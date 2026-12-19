@@ -57,6 +57,9 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hits.hunk_actions.clear();
     app.hits.diff_lines.clear();
     app.hits.line_actions.clear();
+    app.diff_render_rows = 0;
+    app.diff_side_rows.clear();
+    app.diff_inline_rows.clear();
 
     draw_toolbar(frame, rows[0], app, &theme, side_by_side);
 
@@ -216,13 +219,33 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         )
     };
 
+    // Keep the side spans and inline line numbers of every row, including
+    // those outside the viewport: a drag held at an edge resolves the lines
+    // that scroll into view.
+    app.diff_render_rows = rendered.len();
+    app.diff_side_rows = rendered.iter().map(|row| row.sides.clone()).collect();
+    app.diff_inline_rows = rendered
+        .iter()
+        .map(|row| {
+            row.diff
+                .first()
+                .and_then(|index| match app.diff_rows.get(*index) {
+                    Some(DiffRow::Line { hunk, line }) => Some((*hunk, *line)),
+                    _ => None,
+                })
+        })
+        .collect();
+
     let height = content.height as usize;
     let cursor_visual = rendered
         .iter()
         .position(|row| row.diff.contains(&app.diff_cursor));
 
     if height > 0 {
+        // While a text drag scrolls the view, the offset belongs to the drag
+        // rather than to the cursor's first visual row.
         if app.focus == Focus::Diff
+            && !app.selecting_diff_text
             && let Some(cursor) = cursor_visual
         {
             if cursor < app.diff_offset {
@@ -237,6 +260,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let selection = app.diff_selection_range();
     let text_selection = app.diff_text_selection();
+    let inline_selection = app.diff_inline_text_selection();
     let cursor_focused = app.focus == Focus::Diff;
     for row in &mut rendered {
         let selected = selection.is_some_and(|(start, end)| {
@@ -244,8 +268,31 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 .iter()
                 .any(|index| *index >= start && *index <= end)
         });
+        let inline_line = row
+            .diff
+            .iter()
+            .find_map(|index| match app.diff_rows.get(*index) {
+                Some(DiffRow::Line { hunk, line })
+                    if inline_selection.is_some_and(|(start, end)| {
+                        (*hunk, *line) >= start && (*hunk, *line) <= end
+                    }) =>
+                {
+                    Some((*hunk, *line))
+                }
+                _ => None,
+            });
         let is_cursor = cursor_focused && row.diff.contains(&app.diff_cursor);
-        if selected || (is_cursor && text_selection.is_none()) {
+        if let Some((hunk, line)) = inline_line {
+            let note = app
+                .diff
+                .as_ref()
+                .and_then(|diff| diff.hunks.get(hunk))
+                .and_then(|hunk| hunk.lines.get(line))
+                .is_some_and(|line| line.kind == LineKind::Note);
+            let line = std::mem::take(&mut row.line);
+            row.line = paint_inline(line, theme.text_selection, note);
+        } else if selected || (is_cursor && text_selection.is_none() && inline_selection.is_none())
+        {
             let line = std::mem::take(&mut row.line);
             row.line = paint(line, theme.selection, is_cursor);
         }
@@ -1000,6 +1047,25 @@ fn paint(line: Line<'static>, background: Color, bold: bool) -> Line<'static> {
     Line::from(spans)
 }
 
+/// Recolour only the text of an inline diff row. The two leading spans are the
+/// stage button and the line numbers, so they keep the gutter background
+/// instead of joining the text selection.
+fn paint_inline(line: Line<'static>, background: Color, note: bool) -> Line<'static> {
+    let skip = if note { 0 } else { 2 };
+    let spans: Vec<Span<'static>> = line
+        .spans
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut span)| {
+            if index >= skip {
+                span.style = span.style.bg(background);
+            }
+            span
+        })
+        .collect();
+    Line::from(spans)
+}
+
 pub(crate) fn number_width(diff: &FileDiff) -> usize {
     let max = diff
         .hunks
@@ -1057,6 +1123,26 @@ mod tests {
         assert_eq!(wrap_text("abcdefghij", 4, true), vec!["abcd", "efgh", "ij"]);
         assert_eq!(wrap_text("あいうえお", 4, true), vec!["あい", "うえ", "お"]);
         assert_eq!(wrap_text("abcdefghij", 4, false), vec!["abcdefghij"]);
+    }
+
+    #[test]
+    fn inline_selection_leaves_the_line_numbers_unselected() {
+        let theme = Theme::for_kind(ThemeKind::Dark);
+        let line = DiffLine {
+            kind: LineKind::Add,
+            text: "value".to_string(),
+            old_no: None,
+            new_no: Some(1),
+        };
+        let rows = diff_line(&line, 40, 3, &theme, None, false, false);
+        let painted = paint_inline(rows[0].clone(), theme.text_selection, false);
+
+        // The stage button and line numbers keep the gutter background.
+        assert_eq!(painted.spans[0].style.bg, Some(theme.gutter_bg));
+        assert_eq!(painted.spans[1].style.bg, Some(theme.gutter_bg));
+        // The sign, text and trailing space take the selection background.
+        assert_eq!(painted.spans[2].style.bg, Some(theme.text_selection));
+        assert_eq!(painted.spans[3].style.bg, Some(theme.text_selection));
     }
 
     #[test]

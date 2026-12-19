@@ -78,6 +78,10 @@ pub enum DiffSide {
 /// `(side, (start hunk, start line), (end hunk, end line))`.
 pub type DiffTextSelection = (DiffSide, (usize, usize), (usize, usize));
 
+/// A side cell in a rendered diff row:
+/// `(x offset, width, side, hunk, line)`.
+pub type DiffSideCell = (usize, usize, DiffSide, usize, usize);
+
 impl DiffSide {
     pub fn label(self) -> &'static str {
         match self {
@@ -156,10 +160,10 @@ pub enum SearchButton {
 
 pub const ACTIVITY_WIDTH: u16 = 6;
 
-/// How often a drag held at the top or bottom edge scrolls the file view. It
-/// is also the event poll interval while a file selection is being dragged, so
+/// How often a drag held at the top or bottom edge scrolls the text view. It
+/// is also the event poll interval while a selection is being dragged, so
 /// holding the pointer still keeps scrolling.
-const FILE_DRAG_SCROLL_INTERVAL: Duration = Duration::from_millis(40);
+const DRAG_SCROLL_INTERVAL: Duration = Duration::from_millis(40);
 
 /// A tab in the main editor area.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -499,9 +503,21 @@ pub struct App {
     pub diff_anchor: Option<usize>,
     pub diff_text_anchor: Option<(DiffSide, usize, usize)>,
     pub diff_text_cursor: Option<(DiffSide, usize, usize)>,
+    /// Anchor and cursor of a line selection in the inline diff.
+    pub diff_inline_text_anchor: Option<(usize, usize)>,
+    pub diff_inline_text_cursor: Option<(usize, usize)>,
     pub diff_offset: usize,
     pub diff_view_height: usize,
     pub diff_width: usize,
+    /// Total rendered diff rows, including those outside the viewport.
+    pub(crate) diff_render_rows: usize,
+    /// Side cells for every rendered diff row, off-screen rows included. The
+    /// click hit areas only cover the viewport, but a drag at an edge has to
+    /// resolve lines that scroll into view.
+    pub(crate) diff_side_rows: Vec<Vec<DiffSideCell>>,
+    /// The `(hunk, line)` shown by every rendered inline row, with `None` for
+    /// hunk headers, gaps and mode changes.
+    pub(crate) diff_inline_rows: Vec<Option<(usize, usize)>>,
     pub list_offset: usize,
     pub list_view_height: usize,
     pub overlay: Option<Overlay>,
@@ -537,7 +553,12 @@ pub struct App {
     file_drag: Option<Position>,
     /// When the edge of the file view was last auto-scrolled.
     file_drag_scrolled_at: Instant,
-    selecting_diff_text: bool,
+    pub(crate) selecting_diff_text: bool,
+    /// Pointer position of the diff text drag, kept so the view can scroll
+    /// while the pointer rests at an edge.
+    diff_drag: Option<Position>,
+    /// When the edge of the diff view was last auto-scrolled.
+    diff_drag_scrolled_at: Instant,
     pub hover_graph: Option<usize>,
     pub graph: Graph,
     pub graph_cursor: usize,
@@ -620,9 +641,14 @@ impl App {
             diff_anchor: None,
             diff_text_anchor: None,
             diff_text_cursor: None,
+            diff_inline_text_anchor: None,
+            diff_inline_text_cursor: None,
             diff_offset: 0,
             diff_view_height: 0,
             diff_width: 0,
+            diff_render_rows: 0,
+            diff_side_rows: Vec::new(),
+            diff_inline_rows: Vec::new(),
             list_offset: 0,
             list_view_height: 0,
             overlay: None,
@@ -655,6 +681,8 @@ impl App {
             file_drag: None,
             file_drag_scrolled_at: Instant::now(),
             selecting_diff_text: false,
+            diff_drag: None,
+            diff_drag_scrolled_at: Instant::now(),
             hover_graph: None,
             graph_offset: 0,
             graph_view_height: 0,
@@ -818,6 +846,9 @@ impl App {
         self.diff_anchor = None;
         self.clear_diff_text_cursor();
         self.diff_offset = 0;
+        self.diff_render_rows = 0;
+        self.diff_side_rows.clear();
+        self.diff_inline_rows.clear();
     }
 
     /// Drop the mouse text selection. It belongs to the row it started on, so
@@ -825,7 +856,10 @@ impl App {
     fn clear_diff_text_cursor(&mut self) {
         self.diff_text_anchor = None;
         self.diff_text_cursor = None;
+        self.diff_inline_text_anchor = None;
+        self.diff_inline_text_cursor = None;
         self.selecting_diff_text = false;
+        self.diff_drag = None;
     }
 
     fn reload_diff_for(&mut self, group: Group, path: &str) {
@@ -1092,13 +1126,53 @@ impl App {
         } else {
             return;
         };
-        if self.file_drag_scrolled_at.elapsed() < FILE_DRAG_SCROLL_INTERVAL {
+        if self.file_drag_scrolled_at.elapsed() < DRAG_SCROLL_INTERVAL {
             return;
         }
         if self.scroll_active_file(delta) {
             self.file_drag_scrolled_at = Instant::now();
             self.extend_file_selection(position);
         }
+    }
+
+    /// Scroll the diff view by `delta` rendered rows without touching the
+    /// cursor or the text selection.
+    fn scroll_diff(&mut self, delta: isize) -> bool {
+        let height = self.diff_view_height.max(1);
+        let max = self.diff_render_rows.saturating_sub(height);
+        let next = (self.diff_offset as isize + delta).clamp(0, max as isize) as usize;
+        let moved = next != self.diff_offset;
+        self.diff_offset = next;
+        moved
+    }
+
+    /// Scroll the diff while a text drag is held at the top or bottom edge,
+    /// keeping the selection end pinned to that edge.
+    fn auto_scroll_diff_text_selection(&mut self) {
+        if !self.selecting_diff_text {
+            return;
+        }
+        let Some(position) = self.diff_drag else {
+            return;
+        };
+        let content = self.hits.diff;
+        if content.height == 0 {
+            return;
+        }
+        let last = content.y + content.height.saturating_sub(1);
+        let delta = if position.y <= content.y {
+            -1
+        } else if position.y >= last {
+            1
+        } else {
+            return;
+        };
+        if self.diff_drag_scrolled_at.elapsed() < DRAG_SCROLL_INTERVAL {
+            return;
+        }
+        self.scroll_diff(delta);
+        self.diff_drag_scrolled_at = Instant::now();
+        self.extend_diff_selection(position);
     }
 
     fn active_selection(&self) -> Option<String> {
@@ -1149,57 +1223,222 @@ impl App {
         Some((side, anchor.min(cursor), anchor.max(cursor)))
     }
 
-    /// Copy the selected lines from one side of the diff. Line numbers are not
-    /// part of the diff text, so they are never included.
+    /// Ordered line selection in the inline diff.
+    pub fn diff_inline_text_selection(&self) -> Option<((usize, usize), (usize, usize))> {
+        let anchor = self.diff_inline_text_anchor?;
+        let cursor = self.diff_inline_text_cursor?;
+        Some((anchor.min(cursor), anchor.max(cursor)))
+    }
+
+    /// Copy the selected lines from the diff. Line numbers are not part of the
+    /// diff text, so they are never included.
     fn copy_diff_selection(&mut self) -> bool {
-        let Some((side, start, end)) = self.diff_text_selection() else {
-            return false;
-        };
         let Some(diff) = self.diff.as_ref() else {
             return false;
         };
-        let lines = selected_diff_lines(diff, side, start, end);
+        if let Some((side, start, end)) = self.diff_text_selection() {
+            let lines = selected_diff_lines(diff, side, start, end);
+            if lines.is_empty() {
+                return false;
+            }
+            let text = lines.join("\n");
+            return match crate::clipboard::copy(&text) {
+                Ok(()) => {
+                    self.set_info(format!(
+                        "Copied {} line(s) from the {} side",
+                        lines.len(),
+                        side.label()
+                    ));
+                    true
+                }
+                Err(err) => {
+                    self.set_error(format!("copy failed: {err}"));
+                    true
+                }
+            };
+        }
+        let Some((start, end)) = self.diff_inline_text_selection() else {
+            return false;
+        };
+        let lines = selected_inline_diff_lines(diff, start, end);
         if lines.is_empty() {
             return false;
         }
         let text = lines.join("\n");
         match crate::clipboard::copy(&text) {
-            Ok(()) => self.set_info(format!(
-                "Copied {} line(s) from the {} side",
-                lines.len(),
-                side.label()
-            )),
+            Ok(()) => self.set_info(format!("Copied {} line(s)", lines.len())),
             Err(err) => self.set_error(format!("copy failed: {err}")),
         }
         true
     }
 
-    fn start_diff_text_selection(&mut self, row: usize, hunk: usize, line: usize, side: DiffSide) {
+    fn start_diff_text_selection(
+        &mut self,
+        row: usize,
+        hunk: usize,
+        line: usize,
+        side: DiffSide,
+        position: Position,
+    ) {
         self.diff_cursor = row;
         self.diff_anchor = None;
         self.diff_text_anchor = Some((side, hunk, line));
         self.diff_text_cursor = Some((side, hunk, line));
         self.selecting_diff_text = true;
+        self.diff_drag = Some(position);
+        self.diff_drag_scrolled_at = Instant::now();
     }
 
+    fn start_diff_inline_text_selection(
+        &mut self,
+        row: usize,
+        hunk: usize,
+        line: usize,
+        position: Position,
+    ) {
+        self.diff_cursor = row;
+        self.diff_anchor = None;
+        self.diff_inline_text_anchor = Some((hunk, line));
+        self.diff_inline_text_cursor = Some((hunk, line));
+        self.selecting_diff_text = true;
+        self.diff_drag = Some(position);
+        self.diff_drag_scrolled_at = Instant::now();
+    }
+
+    /// The rendered row under `position`, clamped to the diff viewport so a
+    /// pointer held past an edge still maps to the first or last visible row.
+    fn diff_visual_at(&self, position: Position) -> Option<usize> {
+        let content = self.hits.diff;
+        if content.width == 0 || content.height == 0 {
+            return None;
+        }
+        let y = position
+            .y
+            .clamp(content.y, content.y + content.height.saturating_sub(1));
+        Some(self.diff_offset + (y - content.y) as usize)
+    }
+
+    /// Move the end of the active diff selection under `position`, whichever
+    /// layout (side-by-side or inline) started it.
+    fn extend_diff_selection(&mut self, position: Position) {
+        if self.diff_text_anchor.is_some() {
+            self.extend_diff_text_selection(position);
+        } else if self.diff_inline_text_anchor.is_some() {
+            self.extend_diff_inline_text_selection(position);
+        }
+    }
+
+    /// Move the end of the diff text selection under `position`. The viewport
+    /// offset is part of the mapping, so the selection follows the pointer even
+    /// after the wheel or an edge drag scrolled the diff.
     fn extend_diff_text_selection(&mut self, position: Position) {
-        let Some((_, row, hunk, line, side)) = self
-            .hits
-            .diff_sides
-            .iter()
-            .find(|(rect, _, _, _, _)| rect.contains(position))
-            .copied()
-        else {
-            return;
-        };
         let Some((anchor_side, _, _)) = self.diff_text_anchor else {
             return;
         };
-        if side != anchor_side {
+        let Some(visual) = self.diff_visual_at(position) else {
             return;
+        };
+        let content = self.hits.diff;
+        let x = position
+            .x
+            .clamp(content.x, content.x + content.width.saturating_sub(1))
+            .saturating_sub(content.x) as usize;
+        let Some((hunk, line)) = self.nearest_diff_side_row(visual, x, anchor_side) else {
+            return;
+        };
+        self.diff_text_cursor = Some((anchor_side, hunk, line));
+        self.set_diff_cursor_line(hunk, line);
+    }
+
+    /// Move the end of the inline diff selection under `position`.
+    fn extend_diff_inline_text_selection(&mut self, position: Position) {
+        let Some(visual) = self.diff_visual_at(position) else {
+            return;
+        };
+        let Some((hunk, line)) = self.nearest_diff_inline_row(visual) else {
+            return;
+        };
+        self.diff_inline_text_cursor = Some((hunk, line));
+        self.set_diff_cursor_line(hunk, line);
+    }
+
+    fn set_diff_cursor_line(&mut self, hunk: usize, line: usize) {
+        if let Some(index) = self.diff_rows.iter().position(|row| {
+            matches!(
+                *row,
+                DiffRow::Line {
+                    hunk: row_hunk,
+                    line: row_line,
+                } if row_hunk == hunk && row_line == line
+            )
+        }) {
+            self.diff_cursor = index;
         }
-        self.diff_text_cursor = Some((side, hunk, line));
-        self.diff_cursor = row;
+    }
+
+    /// The side cell nearest to `visual` that belongs to `side` and spans
+    /// column `x`. Rows without that side (hunk headers, gaps, or a line that
+    /// exists only in the other pane) are skipped so an edge drag keeps
+    /// selecting lines as the view scrolls.
+    fn nearest_diff_side_row(
+        &self,
+        visual: usize,
+        x: usize,
+        side: DiffSide,
+    ) -> Option<(usize, usize)> {
+        let rows = &self.diff_side_rows;
+        if rows.is_empty() {
+            return None;
+        }
+        let start = visual.min(rows.len() - 1);
+        let cell_at = |row: usize| -> Option<(usize, usize)> {
+            rows.get(row)?
+                .iter()
+                .find_map(|(offset, width, cell_side, hunk, line)| {
+                    (*cell_side == side && x >= *offset && x < *offset + *width)
+                        .then_some((*hunk, *line))
+                })
+        };
+        for distance in 0..rows.len() {
+            if let Some(row) = start.checked_sub(distance)
+                && let Some(hit) = cell_at(row)
+            {
+                return Some(hit);
+            }
+            let below = start + distance;
+            if distance > 0
+                && below < rows.len()
+                && let Some(hit) = cell_at(below)
+            {
+                return Some(hit);
+            }
+        }
+        None
+    }
+
+    /// The inline diff line nearest to `visual`. Hunk headers and gaps have no
+    /// line, so the search skips them and stops at the closest body line.
+    fn nearest_diff_inline_row(&self, visual: usize) -> Option<(usize, usize)> {
+        let rows = &self.diff_inline_rows;
+        if rows.is_empty() {
+            return None;
+        }
+        let start = visual.min(rows.len() - 1);
+        for distance in 0..rows.len() {
+            if let Some(row) = start.checked_sub(distance)
+                && let Some(line) = rows[row]
+            {
+                return Some(line);
+            }
+            let below = start + distance;
+            if distance > 0
+                && below < rows.len()
+                && let Some(line) = rows[below]
+            {
+                return Some(line);
+            }
+        }
+        None
     }
 
     /// Open the working-tree file at the line currently selected in the diff.
@@ -3017,6 +3256,7 @@ impl App {
         };
         self.diff_offset = 0;
         self.diff_anchor = None;
+        self.clear_diff_text_cursor();
         self.focus = Focus::Diff;
         self.persist_config();
     }
@@ -3535,6 +3775,7 @@ impl App {
                 self.selecting_file = false;
                 self.file_drag = None;
                 self.selecting_diff_text = false;
+                self.diff_drag = None;
                 self.on_click(mouse.column, mouse.row);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
@@ -3554,7 +3795,8 @@ impl App {
                     self.file_drag = Some(position);
                     self.extend_file_selection(position);
                 } else if self.selecting_diff_text {
-                    self.extend_diff_text_selection(position);
+                    self.diff_drag = Some(position);
+                    self.extend_diff_selection(position);
                 }
             }
             MouseEventKind::Up(MouseButton::Left) => {
@@ -3572,6 +3814,7 @@ impl App {
                     self.settle_file_selection();
                 }
                 self.selecting_diff_text = false;
+                self.diff_drag = None;
             }
             MouseEventKind::Moved => self.update_hover(mouse.column, mouse.row),
             MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -3),
@@ -4174,20 +4417,27 @@ impl App {
                 .find(|(rect, _, _, _, _)| rect.contains(position))
                 .copied();
             if let Some((_, row, hunk, line, side)) = side_hit {
-                self.start_diff_text_selection(row, hunk, line, side);
+                self.start_diff_text_selection(row, hunk, line, side, position);
                 return;
             }
             self.diff_text_anchor = None;
             self.diff_text_cursor = None;
+            self.diff_inline_text_anchor = None;
+            self.diff_inline_text_cursor = None;
             let line = self
                 .hits
                 .diff_lines
                 .iter()
                 .find(|(rect, _)| rect.contains(position))
                 .map(|(_, index)| *index);
-            if let Some(line) = line {
-                self.diff_cursor = line;
+            if let Some(index) = line {
+                self.diff_cursor = index;
                 self.diff_anchor = None;
+                if !self.side_by_side
+                    && let Some(DiffRow::Line { hunk, line }) = self.diff_rows.get(index).copied()
+                {
+                    self.start_diff_inline_text_selection(index, hunk, line, position);
+                }
             }
         }
     }
@@ -4269,6 +4519,16 @@ impl App {
             if let Some(position) = self.file_drag {
                 self.extend_file_selection(position);
             }
+            return;
+        }
+
+        // The same applies to a diff text drag: the wheel moves the diff
+        // instead of the line cursor, so the selection is not dropped.
+        if self.selecting_diff_text {
+            self.focus = Focus::Diff;
+            self.editing = false;
+            self.scroll_diff(delta);
+            self.extend_diff_selection(self.diff_drag.unwrap_or(position));
             return;
         }
 
@@ -4368,6 +4628,7 @@ impl App {
         self.poll_sync();
         self.poll_search();
         self.auto_scroll_file_selection();
+        self.auto_scroll_diff_text_selection();
         if self.search_pending
             && self.activity == Activity::Search
             && self.search_last_edit.elapsed() >= Duration::from_millis(200)
@@ -4400,8 +4661,8 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
     loop {
         terminal.draw(|frame| ui::draw(frame, &mut app))?;
 
-        let timeout = if app.selecting_file {
-            FILE_DRAG_SCROLL_INTERVAL
+        let timeout = if app.selecting_file || app.selecting_diff_text {
+            DRAG_SCROLL_INTERVAL
         } else {
             Duration::from_millis(100)
         };
@@ -4515,6 +4776,24 @@ fn selected_diff_lines(
                 DiffSide::Right => line.new_no.is_some(),
             };
             if present {
+                lines.push(line.text.clone());
+            }
+        }
+    }
+    lines
+}
+
+/// Text of the lines shown by an inline diff selection, in document order.
+fn selected_inline_diff_lines(
+    diff: &FileDiff,
+    start: (usize, usize),
+    end: (usize, usize),
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (hunk_index, hunk) in diff.hunks.iter().enumerate() {
+        for (line_index, line) in hunk.lines.iter().enumerate() {
+            let position = (hunk_index, line_index);
+            if position >= start && position <= end {
                 lines.push(line.text.clone());
             }
         }
@@ -5174,7 +5453,7 @@ mod tests {
         assert!(dragged.1 > start);
 
         // Holding the pointer there scrolls on the next tick.
-        app.file_drag_scrolled_at = Instant::now() - FILE_DRAG_SCROLL_INTERVAL;
+        app.file_drag_scrolled_at = Instant::now() - DRAG_SCROLL_INTERVAL;
         app.auto_scroll_file_selection();
         let file = app.active_file_tab().expect("file");
         assert_eq!(file.offset, 1);
@@ -5270,6 +5549,32 @@ mod selection_tests {
         assert_eq!(right, vec!["same", "new", "tail"]);
     }
 
+    #[test]
+    fn inline_copy_takes_every_selected_line_without_line_numbers() {
+        let diff = FileDiff {
+            path: "f".to_string(),
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_count: 2,
+                new_start: 1,
+                new_count: 2,
+                section: None,
+                lines: vec![
+                    line(LineKind::Context, "same", Some(1), Some(1)),
+                    line(LineKind::Del, "old", Some(2), None),
+                    line(LineKind::Add, "new", None, Some(2)),
+                    line(LineKind::Context, "tail", Some(3), Some(3)),
+                ],
+            }],
+            ..FileDiff::default()
+        };
+
+        assert_eq!(
+            selected_inline_diff_lines(&diff, (0, 1), (0, 2)),
+            vec!["old", "new"]
+        );
+    }
+
     fn git_command(dir: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
             .arg("-C")
@@ -5319,5 +5624,186 @@ mod selection_tests {
             app.diff.as_ref().map(|diff| diff.path.as_str()),
             Some("a.txt")
         );
+    }
+
+    fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    /// A repo-backed app with a synthetic 40-row side-by-side layout. The rows
+    /// stand in for rendered diff rows so the drag mechanics can be exercised
+    /// without drawing a terminal.
+    fn diff_selection_app(dir: &Path) -> App {
+        std::fs::write(dir.join("a.txt"), "one\n").expect("write");
+        git_command(dir, &["init", "-q", "."]);
+        git_command(dir, &["add", "-A"]);
+        git_command(dir, &["commit", "-qm", "init"]);
+
+        let mut app = repo_app(dir);
+        app.hits.diff = Rect::new(40, 1, 60, 20);
+        app.diff_view_height = 20;
+        app.diff_render_rows = 40;
+        app.diff_rows = (0..40)
+            .map(|row| DiffRow::Line { hunk: 0, line: row })
+            .collect();
+        app.diff_side_rows = (0..40)
+            .map(|row| {
+                vec![
+                    (0, 29, DiffSide::Left, 0, row),
+                    (30, 29, DiffSide::Right, 0, row),
+                ]
+            })
+            .collect();
+        app
+    }
+
+    fn inline_selection_app(dir: &Path) -> App {
+        let mut app = diff_selection_app(dir);
+        app.side_by_side = false;
+        app.diff_side_rows.clear();
+        app.diff_inline_rows = (0..40).map(|row| Some((0, row))).collect();
+        let content = app.hits.diff;
+        app.hits.diff_lines = (0..content.height)
+            .map(|row| {
+                (
+                    Rect::new(content.x, content.y + row, content.width, 1),
+                    row as usize,
+                )
+            })
+            .collect();
+        app
+    }
+
+    #[test]
+    fn dragging_in_the_inline_diff_scrolls_and_extends_the_selection() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = inline_selection_app(dir.path());
+        let bottom = app.hits.diff.y + app.hits.diff.height - 1;
+
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 50, 1));
+        assert!(app.selecting_diff_text);
+        assert_eq!(app.diff_inline_text_anchor, Some((0, 0)));
+
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 50, bottom));
+        assert_eq!(app.diff_offset, 0);
+        assert_eq!(app.diff_inline_text_cursor, Some((0, 19)));
+
+        app.diff_drag_scrolled_at = Instant::now() - DRAG_SCROLL_INTERVAL;
+        app.auto_scroll_diff_text_selection();
+
+        assert_eq!(app.diff_offset, 1);
+        assert_eq!(app.diff_inline_text_cursor, Some((0, 20)));
+
+        app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 50, bottom));
+        assert!(!app.selecting_diff_text);
+        assert_eq!(app.diff_inline_text_selection(), Some(((0, 0), (0, 20))));
+    }
+
+    #[test]
+    fn the_wheel_extends_the_inline_diff_selection_while_dragging() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = inline_selection_app(dir.path());
+
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 50, 1));
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 50, 10));
+        let before = app.diff_inline_text_selection().expect("selection").1;
+
+        app.on_mouse(mouse(MouseEventKind::ScrollDown, 50, 10));
+
+        assert_eq!(app.diff_offset, 3);
+        assert!(app.selecting_diff_text);
+        let after = app.diff_inline_text_selection().expect("selection").1;
+        assert!(after > before);
+    }
+
+    #[test]
+    fn dragging_at_the_bottom_edge_scrolls_and_extends_the_diff_selection() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = diff_selection_app(dir.path());
+
+        app.start_diff_text_selection(0, 0, 0, DiffSide::Right, Position::new(75, 2));
+        let bottom = app.hits.diff.y + app.hits.diff.height - 1;
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 75, bottom));
+
+        // The pointer reaches the last visible row without scrolling yet.
+        assert_eq!(app.diff_offset, 0);
+        let (_, start, dragged) = app.diff_text_selection().expect("selection");
+        assert_eq!(start, (0, 0));
+        assert_eq!(dragged, (0, 19));
+
+        // Holding the pointer at the edge scrolls and selects the next row.
+        app.diff_drag_scrolled_at = Instant::now() - DRAG_SCROLL_INTERVAL;
+        app.auto_scroll_diff_text_selection();
+
+        assert_eq!(app.diff_offset, 1);
+        let (_, _, scrolled) = app.diff_text_selection().expect("selection");
+        assert!(scrolled.1 > dragged.1);
+
+        app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 75, bottom));
+        assert!(!app.selecting_diff_text);
+        assert_eq!(
+            app.diff_text_selection(),
+            Some((DiffSide::Right, start, scrolled))
+        );
+    }
+
+    #[test]
+    fn the_wheel_extends_the_diff_selection_while_dragging() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = diff_selection_app(dir.path());
+
+        app.start_diff_text_selection(0, 0, 0, DiffSide::Right, Position::new(75, 2));
+        app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 75, 10));
+        let (_, _, before) = app.diff_text_selection().expect("selection");
+
+        app.on_mouse(mouse(MouseEventKind::ScrollDown, 75, 10));
+
+        assert_eq!(app.diff_offset, 3);
+        assert!(app.selecting_diff_text);
+        let (_, _, after) = app.diff_text_selection().expect("selection");
+        assert!(after.1 > before.1);
+    }
+
+    #[test]
+    fn rendering_records_side_rows_beyond_the_viewport() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let before: String = (0..60).map(|line| format!("line {line}\n")).collect();
+        let after: String = (0..60).map(|line| format!("changed {line}\n")).collect();
+        std::fs::write(dir.path().join("a.txt"), before).expect("write");
+        git_command(dir.path(), &["init", "-q", "."]);
+        git_command(dir.path(), &["add", "-A"]);
+        git_command(dir.path(), &["commit", "-qm", "init"]);
+        std::fs::write(dir.path().join("a.txt"), after).expect("write");
+
+        let mut app = repo_app(dir.path());
+        app.config.diff_mode = crate::config::DiffMode::SideBySide;
+        app.set_activity(Activity::Git);
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 20)).expect("terminal");
+        terminal
+            .draw(|frame| crate::ui::draw(frame, &mut app))
+            .expect("draw");
+
+        assert!(app.diff_view_height > 0);
+        assert!(app.diff_side_rows.len() > app.diff_view_height);
+        assert!(app.diff_side_rows.iter().any(|row| !row.is_empty()));
+        assert!(app.diff_inline_rows.len() > app.diff_view_height);
+
+        app.config.diff_mode = crate::config::DiffMode::Inline;
+        terminal
+            .draw(|frame| crate::ui::draw(frame, &mut app))
+            .expect("draw");
+
+        assert!(!app.side_by_side);
+        assert!(app.diff_inline_rows.len() > app.diff_view_height);
+        assert!(app.diff_inline_rows.iter().any(|row| row.is_some()));
     }
 }
