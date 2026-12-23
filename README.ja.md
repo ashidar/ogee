@@ -67,6 +67,34 @@ Linux ではリリースから静的な
 cargo install --path .
 ```
 
+### ongit からの移行
+
+2.0 より前の名前は `ongit` でしたが、コマンド名は当初から `og` です。設定は
+`~/.config/ogee/config.toml` に移ります。旧 `~/.config/ongit/config.toml` は、
+UI が新しいパスへ保存するまでそのまま読み込まれます。
+
+Homebrew:
+
+```sh
+brew uninstall ongit
+brew install ashidar/tap/ogee
+```
+
+`brew uninstall ongit` が「No available formula」と言う場合は先に `brew update`
+してください。tap 側は旧名を無効化した formula として残してあるので、アンインストール
+だけは可能です。Homebrew の `git` は旧 formula の依存としてだけ入っていた場合、
+一緒に外れることがあります（`ogee` を入れると戻ります）。
+
+Cargo:
+
+```sh
+cargo uninstall ongit
+cargo install ogee
+```
+
+先にアンインストールしてください。どちらの crate も `og` というバイナリを入れるため、
+別の crate が持つバイナリは `cargo install` が上書きしません。
+
 ## 使い方
 
 ```sh

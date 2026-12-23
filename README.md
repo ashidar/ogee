@@ -69,6 +69,34 @@ From a checkout:
 cargo install --path .
 ```
 
+### Upgrading from ongit
+
+The project was called `ongit` before 2.0; the command has always been `og`. The
+configuration moves to `~/.config/ogee/config.toml` by itself, because a file at
+the old `~/.config/ongit/config.toml` is read until the UI saves the new one.
+
+Homebrew:
+
+```sh
+brew uninstall ongit
+brew install ashidar/tap/ogee
+```
+
+If `brew uninstall ongit` reports "No available formula", run `brew update`
+first: the tap keeps the old name as a disabled formula so it can still be
+uninstalled. Homebrew's `git` is only a dependency of the old formula, so it can
+be removed along with it — installing `ogee` puts it back.
+
+Cargo:
+
+```sh
+cargo uninstall ongit
+cargo install ogee
+```
+
+Uninstall first: both crates ship a binary called `og`, and `cargo install`
+refuses to overwrite one that belongs to another crate.
+
 ## Usage
 
 ```sh
