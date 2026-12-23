@@ -7,6 +7,8 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-24
+
 ### Changed
 
 - The demo GIF and the README screenshots were re-recorded with the command
@@ -238,6 +240,7 @@ user-facing changes in the Git history.
 
 Earlier releases are available from the Git tags and the GitHub releases page.
 
+[2.3.1]: https://github.com/ashidar/ogee/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/ashidar/ogee/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ashidar/ogee/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/ashidar/ogee/compare/v2.0.0...v2.1.0
