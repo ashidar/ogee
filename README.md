@@ -20,7 +20,7 @@ command has always been `og`.)
 - **Source Control** — review changes, read diffs, stage files, hunks or lines,
   and commit.
 
-Version 2.1.0 (macOS and Linux). The Source Control view is split into
+Version 2.2.0 (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
