@@ -1,6 +1,6 @@
 [package]
 name = "ogee"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Terminal workspace for git: browse and edit files, review and stage changes, and commit"
