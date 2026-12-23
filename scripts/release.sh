@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Cut an ongit release: bump the version, commit "release: vX.Y.Z", tag it,
+# Cut an ogee release: bump the version, commit "release: vX.Y.Z", tag it,
 # push the branch and tag (which starts the GitHub release workflow), and
 # publish the crate to crates.io.
 #
@@ -48,7 +48,7 @@ NO_CHANGELOG=0
 
 usage() {
     cat <<'EOF'
-Cut an ongit release: bump the version, commit "release: vX.Y.Z", tag it,
+Cut an ogee release: bump the version, commit "release: vX.Y.Z", tag it,
 push the branch and tag (which starts the GitHub release workflow), and
 publish the crate to crates.io.
 
@@ -230,7 +230,7 @@ tap_formula() {
     command -v curl >/dev/null 2>&1 || return 0
     for branch in main master; do
         if body=$(curl -fsS --max-time 10 \
-            "https://raw.githubusercontent.com/$owner/homebrew-tap/$branch/Formula/ongit.rb" 2>/dev/null); then
+            "https://raw.githubusercontent.com/$owner/homebrew-tap/$branch/Formula/ogee.rb" 2>/dev/null); then
             printf '%s\n' "$body"
             return 0
         fi
@@ -277,7 +277,7 @@ report_release() {
     fi
 
     release_url="https://github.com/$slug/releases/tag/$tag"
-    asset="https://github.com/$slug/releases/download/$tag/ongit-$tag-universal-apple-darwin.tar.gz"
+    asset="https://github.com/$slug/releases/download/$tag/ogee-$tag-universal-apple-darwin.tar.gz"
     if [[ -z $slug ]]; then
         echo "  GitHub release: unknown (no GitHub origin)"
     elif release_asset_exists "$asset"; then
@@ -466,7 +466,7 @@ on_error() {
 # Fail fast on local problems before asking which version to cut.
 command -v git >/dev/null || die "git is required"
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not a git repository"
-[[ -f Cargo.toml ]] || die "Cargo.toml not found; run from the ongit checkout"
+[[ -f Cargo.toml ]] || die "Cargo.toml not found; run from the ogee checkout"
 
 if [[ $STATUS -eq 1 ]]; then
     if [[ -z $VERSION_ARG ]]; then
@@ -474,7 +474,7 @@ if [[ $STATUS -eq 1 ]]; then
     fi
     [[ $VERSION_ARG =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         die "invalid version '$VERSION_ARG' (expected x.y.z)"
-    echo "ongit $VERSION_ARG"
+    echo "ogee $VERSION_ARG"
     report_release "$VERSION_ARG"
     exit 0
 fi
@@ -506,7 +506,7 @@ fi
 TAG="v$NEW"
 LOG_ROOT=${TMPDIR:-/tmp}
 LOG_ROOT=${LOG_ROOT%/}
-LOG="$LOG_ROOT/ongit-release-$TAG-$(date +%Y%m%d-%H%M%S).log"
+LOG="$LOG_ROOT/ogee-release-$TAG-$(date +%Y%m%d-%H%M%S).log"
 SLUG=$(repo_slug)
 ACTIONS_URL=
 if [[ -n $SLUG ]]; then
@@ -581,7 +581,7 @@ if [[ $ASSUME_YES -eq 0 ]]; then
     if [[ ! -t 0 ]]; then
         die "no terminal to ask for confirmation — re-run with --yes"
     fi
-    printf 'Release ongit %s%s? [y/N] ' "$TAG" \
+    printf 'Release ogee %s%s? [y/N] ' "$TAG" \
         "$([[ $SKIP_PUBLISH -eq 1 ]] && echo ' without cargo publish')"
     read -r answer
     [[ $answer == [yY]* ]] || die "aborted"
@@ -635,7 +635,7 @@ fi
 step "Release status"
 report_release "$NEW"
 if [[ $SKIP_PUBLISH -eq 0 ]]; then
-    echo "  crates.io:      https://crates.io/crates/ongit/$NEW"
+    echo "  crates.io:      https://crates.io/crates/ogee/$NEW"
 else
     echo "  crates.io:      not published (--skip-publish)"
 fi

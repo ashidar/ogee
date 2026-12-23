@@ -1,5 +1,5 @@
 #!/bin/sh
-# Open ongit for the docs recordings with a throw-away config and repository.
+# Open ogee for the docs recordings with a throw-away config and repository.
 #
 #   cargo build --release
 #   docs/run-demo.sh
@@ -23,12 +23,12 @@ if [ ! -d "$root/demo" ]; then
 fi
 
 docs_repo=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-config=$(mktemp -d "${TMPDIR:-/tmp}/ongit-demo-config.XXXXXX")
+config=$(mktemp -d "${TMPDIR:-/tmp}/ogee-demo-config.XXXXXX")
 demo=$("$docs_repo/demo-repo.sh")
 trap 'rm -rf "$config" "$demo"' EXIT INT TERM
 
-mkdir -p "$config/ongit"
-cp "$root/docs/demo-config.toml" "$config/ongit/config.toml"
+mkdir -p "$config/ogee"
+cp "$root/docs/demo-config.toml" "$config/ogee/config.toml"
 
 export XDG_CONFIG_HOME="$config"
 export DEMO="$demo"

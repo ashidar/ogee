@@ -1,14 +1,15 @@
 English | [日本語](README.ja.md)
 
-# ongit
+# <img src="docs/icon.png" width="48" alt="og"> ogee
 
 A terminal workspace for browsing, editing and committing.
 
-![ongit demo](docs/demo.gif)
+![ogee demo](docs/demo.gif)
 
-ongit opens your working tree as a file manager, lets you edit files in place,
+ogee opens your working tree as a file manager, lets you edit files in place,
 and keeps a VS Code-style Source Control view beside them — without leaving the
-keyboard. The command is `og`.
+keyboard. The command is `og`. (Before 2.0 the project was called `ongit`; the
+command has always been `og`.)
 
 - **Explorer / file manager** — browse the tree, open tabs, and move around the
   working tree.
@@ -33,33 +34,33 @@ conflict resolution are not implemented, and neither are file history or blame.
 macOS, through the project's Homebrew tap:
 
 ```sh
-brew install ashidar/tap/ongit
+brew install ashidar/tap/ogee
 ```
 
 Any platform with Rust 1.88 or newer:
 
 ```sh
-cargo install ongit
+cargo install ogee
 ```
 
-- Releases: <https://github.com/ashidar/ongit/releases>
+- Releases: <https://github.com/ashidar/ogee/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
-- crates.io: <https://crates.io/crates/ongit>
+- crates.io: <https://crates.io/crates/ogee>
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 
 Every release ships a universal (Apple Silicon + Intel) tarball and a
 ready-to-use formula. Without the tap you can download
-`ongit-v<version>-universal-apple-darwin.tar.gz` and `ongit.rb` from the
+`ogee-v<version>-universal-apple-darwin.tar.gz` and `ogee.rb` from the
 release, then:
 
 ```sh
-brew install --formula ./ongit.rb
+brew install --formula ./ogee.rb
 ```
 
-Update with `brew upgrade ongit`.
+Update with `brew upgrade ogee`.
 
 On Linux, download the static
-`ongit-v<version>-x86_64-unknown-linux-musl.tar.gz` from the release, extract
+`ogee-v<version>-x86_64-unknown-linux-musl.tar.gz` from the release, extract
 it, and place the binary somewhere on your `PATH`.
 
 From a checkout:
@@ -266,7 +267,7 @@ diff, so staging and discarding work in either one. See the key table above for
 Clicking the message box lets you type, and the commit area uses an underlined
 message field that grows from one to ten lines as you type (`Alt+Enter` inserts
 a newline), with a compact `✓` / `▾` split button underneath. The field reveals
-a blue border while editing without moving the message. ongit places the terminal's real cursor in the field
+a blue border while editing without moving the message. ogee places the terminal's real cursor in the field
 while editing, so IME composition (including Japanese input) appears inside the
 input box. The scroll wheel moves through the list and the diff. (Terminal text
 selection usually still works with the terminal's modifier key, e.g. Option on
@@ -295,7 +296,7 @@ instead of freezing the terminal.
 
 ## Configuration
 
-`$XDG_CONFIG_HOME/ongit/config.toml` (or `~/.config/ongit/config.toml`):
+`$XDG_CONFIG_HOME/ogee/config.toml` (or `~/.config/ogee/config.toml`):
 
 ```toml
 watch = true
@@ -313,13 +314,13 @@ show_graph = true
 ```
 
 `watch` refreshes the status and diff automatically when files change;
-`refresh_debounce_ms` controls how long ongit waits after the last filesystem
+`refresh_debounce_ms` controls how long ogee waits after the last filesystem
 event. Set `watch = false` when working over a slow or network filesystem.
 
 Changing the sidebar width, the side-by-side split, the section menu, the `t`
 diff layout or the `w` line-wrapping setting writes these values back to the
 same file, so the layout is restored on the next start. The file is rewritten
-atomically; ongit's own UI changes replace the file (hand-written comments are
+atomically; ogee's own UI changes replace the file (hand-written comments are
 not preserved).
 
 `diff_mode = "auto"` uses side-by-side when the diff pane is at least 70
@@ -329,9 +330,9 @@ instead. In side-by-side view, drag the middle divider or press `[` / `]` to
 change the split; `side_by_side_split` stores the left pane's percentage.
 
 The configuration follows the XDG convention (`$XDG_CONFIG_HOME`), which is
-common for CLI tools on macOS as well as Linux. ongit never writes inside
+common for CLI tools on macOS as well as Linux. ogee never writes inside
 the Homebrew prefix. Unknown keys are rejected as a whole file and reported on
-stderr; ongit then starts with defaults for that run.
+stderr; ogee then starts with defaults for that run.
 
 ## Design
 
@@ -380,7 +381,7 @@ temporary repository.
 
 The screenshots and the demo GIF are recorded with [VHS](https://github.com/charmbracelet/vhs).
 `docs/run-demo.sh` prepares a temporary copy of the demo repository, applies the
-same staged/unstaged changes every time and opens ongit through `expect` so the
+same staged/unstaged changes every time and opens ogee through `expect` so the
 recording can click the Source Control activity. The GIF starts in the Explorer,
 opens and edits `src/checkout.rs`, then moves to Source Control and commits a
 few selected lines:
@@ -403,7 +404,7 @@ across every file.
 
 ### Versioning and releases
 
-ongit uses semantic versioning. The Homebrew version comes from the Git
+ogee uses semantic versioning. The Homebrew version comes from the Git
 tag, while the binary reports `Cargo.toml`'s version, so bump both together:
 
 1. Set `version = "1.2.0"` in `Cargo.toml`.
@@ -444,8 +445,8 @@ GitHub Actions (`.github/workflows/release.yml`) then:
   a universal macOS binary
 - builds a static `x86_64-unknown-linux-musl` Linux binary
 - publishes a GitHub release with both tarballs, checksums and a filled-in
-  `ongit.rb`
-- updates `Formula/ongit.rb` in the Homebrew tap
+  `ogee.rb`
+- updates `Formula/ogee.rb` in the Homebrew tap
 
 macOS release builds run on `macos-15-intel`, the standard Intel runner (macOS
 13 is retired and the arm64 standard runners are not available to this
@@ -463,7 +464,7 @@ The tap is `<owner>/homebrew-tap`. To enable the automatic formula update:
 If `TAP_TOKEN` is absent the release still succeeds and the tap update is
 skipped with a log message. Set `TAP_REPOSITORY` in the workflow to use a
 different tap name. The formula's homepage and download URL are generated from
-the actual repository (`@REPOSITORY@` in `packaging/ongit.rb.in`).
+the actual repository (`@REPOSITORY@` in `packaging/ogee.rb.in`).
 
 crates.io is published separately from the GitHub release:
 
@@ -475,7 +476,7 @@ cargo publish
 
 - Branch management, stashes, rebases and conflict resolution are not
   implemented. Unmerged files are listed, but stage and discard refuse them
-  until the conflict is resolved outside ongit; use `git` for those operations.
+  until the conflict is resolved outside ogee; use `git` for those operations.
 - The Graph is read-only (no checkout, branch creation or commit actions).
   File history and blame are not implemented.
 - Expanded diff gaps cannot be collapsed again after expanding.
@@ -487,7 +488,7 @@ cargo publish
   keyboard.
 - Published Linux binaries target x86_64 (musl). Other architectures can build
   from source.
-- `brew install ongit` without a tap requires homebrew-core adoption; the
+- `brew install ogee` without a tap requires homebrew-core adoption; the
   current tap formula installs a prebuilt universal binary, while a core
   formula would need to build from source.
 
@@ -497,5 +498,5 @@ MIT
 
 ## Trademarks
 
-Visual Studio Code is a trademark of Microsoft Corporation. ongit is an
+Visual Studio Code is a trademark of Microsoft Corporation. ogee is an
 independent project and is not affiliated with or endorsed by Microsoft.

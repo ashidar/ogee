@@ -8,7 +8,7 @@
 # docs/ are meant to be committed. The commit graph is recorded from the same
 # throw-away demo repository as docs/demo.tape.
 
-Output "/tmp/ongit-screenshots.gif"
+Output "/tmp/ogee-screenshots.gif"
 
 Set Shell "zsh"
 Set FontFamily "CaskaydiaCove Nerd Font"

@@ -1,9 +1,26 @@
 # Changelog
 
-All notable changes to ongit are recorded here. The format follows
+All notable changes to ogee are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
+
+## [2.0.0] - 2026-12-23
+
+### Changed
+
+- The project is renamed from `ongit` to `ogee`. The command is still `og`. The
+  crate, repository, Homebrew formula and release assets use the new name, so
+  `cargo install ogee` and `brew install ashidar/tap/ogee` replace the old
+  commands.
+- The configuration moved to `$XDG_CONFIG_HOME/ogee/config.toml`
+  (`~/.config/ogee/config.toml`). A file at the pre-2.0 `ongit` path is still
+  read, and the next save from the UI writes the new path. `ONGIT_TRASH_DIR`
+  became `OGEE_TRASH_DIR`.
+
+### Added
+
+- The project has an icon; `docs/icon.png` heads the README.
 
 ## [1.4.0] - 2026-12-19
 
@@ -152,7 +169,7 @@ user-facing changes in the Git history.
 
 ### Changed
 
-- ongit now starts in the Explorer instead of the Source Control view.
+- ogee now starts in the Explorer instead of the Source Control view.
 - The activity bar uses refreshed Nerd Font icons and the panel dividers are
   drawn as thin hairlines.
 - The Explorer background matches the Source Control sidebar.
@@ -170,13 +187,14 @@ user-facing changes in the Git history.
 
 Earlier releases are available from the Git tags and the GitHub releases page.
 
-[1.4.0]: https://github.com/ashidar/ongit/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/ashidar/ongit/compare/v1.2.4...v1.3.0
-[1.2.4]: https://github.com/ashidar/ongit/compare/v1.2.3...v1.2.4
-[1.2.3]: https://github.com/ashidar/ongit/compare/v1.2.2...v1.2.3
-[1.2.2]: https://github.com/ashidar/ongit/compare/v1.2.1...v1.2.2
-[1.2.1]: https://github.com/ashidar/ongit/compare/v1.2.0...v1.2.1
-[1.2.0]: https://github.com/ashidar/ongit/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/ashidar/ongit/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/ashidar/ongit/compare/v0.5.0...v1.0.0
-[0.5.0]: https://github.com/ashidar/ongit/compare/v0.4.0...v0.5.0
+[2.0.0]: https://github.com/ashidar/ogee/compare/v1.4.0...v2.0.0
+[1.4.0]: https://github.com/ashidar/ogee/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/ashidar/ogee/compare/v1.2.4...v1.3.0
+[1.2.4]: https://github.com/ashidar/ogee/compare/v1.2.3...v1.2.4
+[1.2.3]: https://github.com/ashidar/ogee/compare/v1.2.2...v1.2.3
+[1.2.2]: https://github.com/ashidar/ogee/compare/v1.2.1...v1.2.2
+[1.2.1]: https://github.com/ashidar/ogee/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/ashidar/ogee/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/ashidar/ogee/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/ashidar/ogee/compare/v0.5.0...v1.0.0
+[0.5.0]: https://github.com/ashidar/ogee/compare/v0.4.0...v0.5.0

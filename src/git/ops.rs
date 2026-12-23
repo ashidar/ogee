@@ -68,7 +68,7 @@ pub fn discard(repo: &Repo, change: &Change) -> Result<()> {
 }
 
 /// Move a file or folder from the working tree to the trash. Used by the
-/// Explorer's delete action, so removal can still be undone outside ongit.
+/// Explorer's delete action, so removal can still be undone outside ogee.
 pub fn delete_path(repo: &Repo, path: &str) -> Result<()> {
     move_to_trash(&repo.root().join(path))
 }
@@ -273,7 +273,7 @@ fn remove_source(path: &Path) -> std::io::Result<()> {
 
 #[cfg(target_os = "macos")]
 fn trash_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("ONGIT_TRASH_DIR") {
+    if let Some(dir) = std::env::var_os("OGEE_TRASH_DIR") {
         return Ok(PathBuf::from(dir));
     }
     let home = std::env::var_os("HOME").context("HOME is not set")?;
@@ -284,7 +284,7 @@ fn trash_dir() -> Result<PathBuf> {
 /// `$XDG_DATA_HOME/Trash/files` with metadata next to them.
 #[cfg(not(target_os = "macos"))]
 fn trash_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("ONGIT_TRASH_DIR") {
+    if let Some(dir) = std::env::var_os("OGEE_TRASH_DIR") {
         return Ok(PathBuf::from(dir));
     }
     let data = match std::env::var_os("XDG_DATA_HOME") {

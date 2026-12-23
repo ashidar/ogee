@@ -44,17 +44,17 @@ trap 'rm -rf "$temporary"' EXIT
 
 git clone --depth 1 "$url" "$temporary/tap"
 mkdir -p "$temporary/tap/Formula"
-cp "$formula" "$temporary/tap/Formula/ongit.rb"
+cp "$formula" "$temporary/tap/Formula/ogee.rb"
 
 cd "$temporary/tap"
-git config user.name "ongit release bot"
+git config user.name "ogee release bot"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git add Formula/ongit.rb
+git add Formula/ogee.rb
 
 if git diff --cached --quiet; then
   echo "tap formula is already up to date"
   exit 0
 fi
 
-git commit -m "ongit ${version}"
+git commit -m "ogee ${version}"
 git push

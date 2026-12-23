@@ -1,4 +1,4 @@
-//! ongit — a terminal UI for the Source Control workflow of modern editors.
+//! ogee — a terminal UI for the Source Control workflow of modern editors.
 //!
 //! The crate is split into a read layer (`git`), a state machine (`app`) and
 //! pure rendering (`ui`). Every git operation goes through [`git::Repo`] so

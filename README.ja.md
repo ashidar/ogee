@@ -1,14 +1,15 @@
 [English](README.md) | 日本語
 
-# ongit
+# <img src="docs/icon.png" width="48" alt="og"> ogee
 
 ファイルを見て、編集して、コミットする。ターミナルで。
 
-![ongit のデモ](docs/demo.gif)
+![ogee のデモ](docs/demo.gif)
 
-ongit は作業ツリーをファイルマネージャーとして開き、その場でファイルを編集し、
+ogee は作業ツリーをファイルマネージャーとして開き、その場でファイルを編集し、
 VS Code 風の Source Control ビューを同じ画面に置きます。キーボードから離れずに
-ここまで完結できます。コマンド名は `og` です。
+ここまで完結できます。コマンド名は `og` です（2.0 より前の名前は `ongit` ですが、
+コマンド名は当初から `og` です）。
 
 - **Explorer / file manager** — ツリーをたどり、タブで開き、作業ツリーを移動する。
 - **Search** — 作業ツリー全体のテキストを include／exclude の glob 付きで検索し、
@@ -32,32 +33,32 @@ fetch / pull / push、エディタタブ付きの Explorer、ファイルの直�
 macOS は Homebrew tap で配布しています:
 
 ```sh
-brew install ashidar/tap/ongit
+brew install ashidar/tap/ogee
 ```
 
 Rust 1.88 以降の toolchain があればどのプラットフォームでも:
 
 ```sh
-cargo install ongit
+cargo install ogee
 ```
 
-- Releases: <https://github.com/ashidar/ongit/releases>
+- Releases: <https://github.com/ashidar/ogee/releases>
 - Tap: <https://github.com/ashidar/homebrew-tap>
-- crates.io: <https://crates.io/crates/ongit>
+- crates.io: <https://crates.io/crates/ogee>
 - 変更履歴: [CHANGELOG.md](CHANGELOG.md)
 
 各リリースには universal（Apple Silicon + Intel）の tarball と、すぐ使える formula が
 含まれます。tap を使わない場合は、リリースから
-`ongit-v<version>-universal-apple-darwin.tar.gz` と `ongit.rb` をダウンロードして:
+`ogee-v<version>-universal-apple-darwin.tar.gz` と `ogee.rb` をダウンロードして:
 
 ```sh
-brew install --formula ./ongit.rb
+brew install --formula ./ogee.rb
 ```
 
-更新は `brew upgrade ongit` で行えます。
+更新は `brew upgrade ogee` で行えます。
 
 Linux ではリリースから静的な
-`ongit-v<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
+`ogee-v<version>-x86_64-unknown-linux-musl.tar.gz` をダウンロードして展開し、
 バイナリを `PATH` の通った場所に置いてください。
 
 チェックアウトからインストールする場合:
@@ -257,7 +258,7 @@ Changes の上部にコミット入力があります。差分の確認、一部
 メッセージボックスをクリックすると入力でき、コミットエリアは入力に応じて1行から10行まで
 伸びる下線付きのメッセージフィールドを使います（`Alt+Enter` で改行）。その下にコンパクトな
 `✓` / `▾` の分割ボタンがあります。編集中は青い枠で囲われますが、
-メッセージの位置は動きません。ongit は
+メッセージの位置は動きません。ogee は
 編集中にターミナルの実際のカーソルをフィールド内に置くので、IME の変換（日本語入力など）
 も入力ボックス内に表示されます。スクロールホイールはリストと差分を移動します。
 （ターミナルのテキスト選択は通常どおり修飾キー、macOS なら Option などで使えます。）
@@ -283,7 +284,7 @@ Changes の上部にコミット入力があります。差分の確認、一部
 
 ## 設定
 
-`$XDG_CONFIG_HOME/ongit/config.toml`（または `~/.config/ongit/config.toml`）:
+`$XDG_CONFIG_HOME/ogee/config.toml`（または `~/.config/ogee/config.toml`）:
 
 ```toml
 watch = true
@@ -306,7 +307,7 @@ show_graph = true
 
 サイドバー幅、サイドバイサイドの分割、セクションメニュー、`t` による差分レイアウト、
 `w` による折り返し設定は同じファイルに書き戻されるため、レイアウトは次回起動時に
-復元されます。ファイルはアトミックに書き換えられます。ongit 自身の UI 変更はファイルを
+復元されます。ファイルはアトミックに書き換えられます。ogee 自身の UI 変更はファイルを
 置き換えるので、手書きのコメントは保持されません。
 
 `diff_mode = "auto"` は差分ペインが70桁以上ならサイドバイサイド、それ未満ならインラインを
@@ -316,7 +317,7 @@ show_graph = true
 左ペインの割合が保存されます。
 
 設定は XDG の慣習（`$XDG_CONFIG_HOME`）に従います。これは macOS でも Linux でも
-CLI ツールで一般的な方式です。ongit は Homebrew のプレフィックス内には決して
+CLI ツールで一般的な方式です。ogee は Homebrew のプレフィックス内には決して
 書き込みません。未知のキーが含まれる場合はファイル全体を無視し、その旨を stderr に
 表示したうえで、その起動では既定値を使います。
 
@@ -365,7 +366,7 @@ cargo run -- .
 
 スクリーンショットとデモ GIF は [VHS](https://github.com/charmbracelet/vhs) で
 記録します。`docs/run-demo.sh` が demo リポジトリの一時コピーを用意し、毎回同じ
-ステージ済み／未ステージの変更を適用してから、`expect` 経由で ongit を起動します。
+ステージ済み／未ステージの変更を適用してから、`expect` 経由で ogee を起動します。
 これにより、記録中に Source Control アクティビティをクリックできます。GIF は
 Explorer から始まり、`src/checkout.rs` を開いて編集し、Source Control に移って
 選択した行をコミットします:
@@ -387,7 +388,7 @@ Nerd Font を導入し、tape の `Set FontFamily` を変更してください�
 
 ### バージョニングとリリース
 
-ongit はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
+ogee はセマンティックバージョニングを使います。Homebrew のバージョンは Git タグから、
 バイナリは `Cargo.toml` のバージョンを報告するので、両方を一緒に更新してください:
 
 1. `Cargo.toml` で `version = "1.2.0"` を設定する。
@@ -426,9 +427,9 @@ GitHub Release、Homebrew tap の状態を表示するので、リリースが�
 - `aarch64-apple-darwin` と `x86_64-apple-darwin` をビルドし、`lipo` で universal
   な macOS バイナリにまとめる
 - `x86_64-unknown-linux-musl` 向けの静的な Linux バイナリをビルドする
-- 両方の tarball、チェックサム、記入済みの `ongit.rb` を含む GitHub リリースを
+- 両方の tarball、チェックサム、記入済みの `ogee.rb` を含む GitHub リリースを
   公開する
-- Homebrew tap の `Formula/ongit.rb` を更新する
+- Homebrew tap の `Formula/ogee.rb` を更新する
 
 macOS 向けリリースビルドは `macos-15-intel`（標準の Intel ランナー）で実行されます
 （macOS 13 は廃止され、このプロジェクトでは arm64 の標準ランナーが使えないため）。
@@ -446,7 +447,7 @@ tap は `<owner>/homebrew-tap` です。formula の自動更新を有効にす�
 `TAP_TOKEN` がない場合でもリリースは成功し、tap の更新はログメッセージとともに
 スキップされます。別の tap 名を使うには、ワークフローの `TAP_REPOSITORY` を設定して
 ください。formula の homepage とダウンロード URL は実際のリポジトリから生成されます
-（`packaging/ongit.rb.in` の `@REPOSITORY@`）。
+（`packaging/ogee.rb.in` の `@REPOSITORY@`）。
 
 crates.io への公開は GitHub リリースとは別に行います:
 
@@ -457,7 +458,7 @@ cargo publish
 ### ロードマップと制限
 
 - ブランチ管理、スタッシュ、rebase、コンフリクト解決はまだ実装されていません。
-  コンフリクト中のファイルは一覧に表示されますが、ongit の外で解決するまでステージと
+  コンフリクト中のファイルは一覧に表示されますが、ogee の外で解決するまでステージと
   破棄は拒否されます。これらの操作には `git` を使ってください。
 - Graph は読み取り専用です（checkout、ブランチ作成、コミット操作はなし）。ファイル履歴と
   blame は未実装です。
@@ -470,7 +471,7 @@ cargo publish
   Search に切り替えられます。
 - 公開する Linux バイナリは x86_64（musl）向けです。その他のアーキテクチャはソースから
   ビルドできます。
-- tap なしの `brew install ongit` には homebrew-core への採用が必要です。現在の tap
+- tap なしの `brew install ogee` には homebrew-core への採用が必要です。現在の tap
   formula はビルド済みの universal バイナリをインストールしますが、core formula は
   ソースからビルドする必要があります。
 
@@ -480,5 +481,5 @@ MIT
 
 ## 商標
 
-Visual Studio Code は Microsoft Corporation の商標です。ongit は独立したプロジェクトで
+Visual Studio Code は Microsoft Corporation の商標です。ogee は独立したプロジェクトで
 あり、Microsoft と提携しておらず、承認も受けていません。

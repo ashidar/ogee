@@ -6,9 +6,9 @@ use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 
-use ongit::app;
-use ongit::config::Config;
-use ongit::git::Repo;
+use ogee::app;
+use ogee::config::Config;
+use ogee::git::Repo;
 
 // Process-level startup concern, so it stays out of the library's public API.
 mod terminal_guard;

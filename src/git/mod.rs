@@ -1,6 +1,6 @@
 //! Thin, single-entry-point wrapper around the `git` CLI.
 //!
-//! Everything ongit does to a repository goes through [`Repo`]. That keeps
+//! Everything ogee does to a repository goes through [`Repo`]. That keeps
 //! command logging, environment handling and error messages consistent, and
 //! makes it trivial to test the UI against a real repository.
 

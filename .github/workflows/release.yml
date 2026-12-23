@@ -27,7 +27,7 @@ jobs:
             target/aarch64-apple-darwin/release/og \
             target/x86_64-apple-darwin/release/og
           chmod +x og
-          TARBALL="ongit-${GITHUB_REF_NAME}-universal-apple-darwin.tar.gz"
+          TARBALL="ogee-${GITHUB_REF_NAME}-universal-apple-darwin.tar.gz"
           tar -czf "$TARBALL" og
           shasum -a 256 "$TARBALL" > checksums-macos.txt
           SHA=$(cut -d ' ' -f 1 checksums-macos.txt)
@@ -35,16 +35,16 @@ jobs:
           sed -e "s|@VERSION@|$VERSION|g" \
             -e "s|@SHA256@|$SHA|g" \
             -e "s|@REPOSITORY@|${GITHUB_REPOSITORY}|g" \
-            packaging/ongit.rb.in > ongit.rb
+            packaging/ogee.rb.in > ogee.rb
           ./og --version
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets-macos
           path: |
-            ongit-*.tar.gz
+            ogee-*.tar.gz
             checksums-macos.txt
-            ongit.rb
+            ogee.rb
 
   build-linux:
     runs-on: ubuntu-latest
@@ -61,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           cp target/x86_64-unknown-linux-musl/release/og og
-          TARBALL="ongit-${GITHUB_REF_NAME}-x86_64-unknown-linux-musl.tar.gz"
+          TARBALL="ogee-${GITHUB_REF_NAME}-x86_64-unknown-linux-musl.tar.gz"
           tar -czf "$TARBALL" og
           sha256sum "$TARBALL" > checksums-linux.txt
           ./og --version
@@ -70,7 +70,7 @@ jobs:
         with:
           name: release-assets-linux
           path: |
-            ongit-*.tar.gz
+            ogee-*.tar.gz
             checksums-linux.txt
 
   publish:
@@ -93,4 +93,4 @@ jobs:
         env:
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
           TAP_REPOSITORY: ${{ github.repository_owner }}/homebrew-tap
-        run: ./packaging/update-tap.sh dist/ongit.rb "${GITHUB_REF_NAME#v}"
+        run: ./packaging/update-tap.sh dist/ogee.rb "${GITHUB_REF_NAME#v}"

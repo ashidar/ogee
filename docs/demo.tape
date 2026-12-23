@@ -49,7 +49,7 @@ Sleep 1s
 # Editor: add a comment at the end of the file and save it.
 Enter
 Sleep 300ms
-Type "// Reviewed in the ongit editor."
+Type "// Reviewed in the ogee editor."
 Sleep 800ms
 Ctrl+S
 Sleep 1.5s

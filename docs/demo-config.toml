@@ -1,6 +1,6 @@
 # Configuration used by the docs recordings while recording docs/demo.gif and
 # the screenshots. It keeps the recordings independent of the local
-# ~/.config/ongit.
+# ~/.config/ogee.
 
 diff_mode = "inline"
 icons = "nerd"

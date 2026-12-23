@@ -5,8 +5,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// User configuration, read from `$XDG_CONFIG_HOME/ongit/config.toml`
-/// (falling back to `~/.config/ongit/config.toml`).
+/// User configuration, read from `$XDG_CONFIG_HOME/ogee/config.toml`
+/// (falling back to `~/.config/ogee/config.toml`). A file left at the path the
+/// project used before 2.0 is read until the UI writes the new one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -102,7 +103,7 @@ impl Config {
         let temporary = path.with_file_name("config.toml.tmp");
         fs::write(
             &temporary,
-            format!("# ongit configuration (rewritten when UI settings change)\n{body}"),
+            format!("# ogee configuration (rewritten when UI settings change)\n{body}"),
         )
         .with_context(|| format!("failed to write {}", temporary.display()))?;
         fs::rename(&temporary, &path)
@@ -111,10 +112,7 @@ impl Config {
     }
 
     pub fn load() -> Self {
-        let Some(path) = config_path() else {
-            return Self::default();
-        };
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Some((path, text)) = read_config() else {
             return Self::default();
         };
         match toml::from_str(&text) {
@@ -132,16 +130,32 @@ impl Config {
 }
 
 fn config_path() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
-        return Some(PathBuf::from(dir).join("ongit").join("config.toml"));
+    Some(config_home()?.join("ogee").join("config.toml"))
+}
+
+/// Where the configuration lived before the project was renamed in 2.0.
+fn legacy_config_path() -> Option<PathBuf> {
+    Some(config_home()?.join("ongit").join("config.toml"))
+}
+
+/// Read the configuration, preferring the current path and falling back to the
+/// pre-2.0 one so an upgrade keeps the user's settings.
+fn read_config() -> Option<(PathBuf, String)> {
+    let path = config_path()?;
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        return Some((path, text));
     }
-    let home = std::env::var_os("HOME")?;
-    Some(
-        PathBuf::from(home)
-            .join(".config")
-            .join("ongit")
-            .join("config.toml"),
-    )
+    let legacy = legacy_config_path()?;
+    let text = std::fs::read_to_string(&legacy).ok()?;
+    eprintln!("og: reading {}", legacy.display());
+    Some((legacy, text))
+}
+
+fn config_home() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Some(PathBuf::from(dir));
+    }
+    Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))
 }
 
 #[cfg(test)]

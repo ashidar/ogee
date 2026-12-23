@@ -8,7 +8,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-destination=$(mktemp -d "${TMPDIR:-/tmp}/ongit-demo.XXXXXX")
+destination=$(mktemp -d "${TMPDIR:-/tmp}/ogee-demo.XXXXXX")
 
 if [ ! -d "$root/demo" ]; then
     echo "docs/demo-repo.sh: the local demo/ scratch repository is missing" >&2

@@ -1,7 +1,7 @@
-class Ongit < Formula
-  desc "Terminal UI for the git Source Control workflow and file editing"
+class Ogee < Formula
+  desc "Terminal workspace for browsing, editing and committing"
   homepage "https://github.com/@REPOSITORY@"
-  url "https://github.com/@REPOSITORY@/releases/download/v@VERSION@/ongit-v@VERSION@-universal-apple-darwin.tar.gz"
+  url "https://github.com/@REPOSITORY@/releases/download/v@VERSION@/ogee-v@VERSION@-universal-apple-darwin.tar.gz"
   sha256 "@SHA256@"
   license "MIT"
 

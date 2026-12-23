@@ -1002,7 +1002,7 @@ mod tests {
 
     #[test]
     fn highlights_toml_keys_as_properties() {
-        let tokens = highlight("Cargo.toml", "name = \"ongit\"\nversion = \"0.5.0\"");
+        let tokens = highlight("Cargo.toml", "name = \"ogee\"\nversion = \"0.5.0\"");
         assert_eq!(
             text_of(&tokens, TokenKind::Property),
             vec!["name", "version"]
