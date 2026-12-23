@@ -8,9 +8,13 @@ A terminal workspace for browsing, editing and committing.
 
 ogee opens your working tree as a file manager, lets you edit files in place,
 and keeps a VS Code-style Source Control view beside them — without leaving the
-keyboard. The command is `og`. (Before 2.0 the project was called `ongit`; the
-command has always been `og`.)
+keyboard. The command is `og`, and the command field in the top row runs
+everything else: `ctrl+shift+p` lists the commands with their keys, `ctrl+p`
+finds a file by name, and `ctrl+g` jumps to a line. (Before 2.0 the project was
+called `ongit`; the command has always been `og`.)
 
+- **Command palette** — a command field in the top row: fuzzy file search, every
+  action with its shortcut, a line jump, and colour themes with live preview.
 - **Explorer / file manager** — browse the tree, open tabs, and move around the
   working tree.
 - **Search** — find text across the working tree with include/exclude globs and
@@ -26,7 +30,8 @@ Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
 fetch / pull / push, an Explorer with editor tabs, in-place file editing,
-project-wide search with replace, and syntax highlighting are implemented. Branch management, stashes, rebases and
+project-wide search with replace, a command palette with fuzzy file search and
+colour themes, and syntax highlighting are implemented. Branch management, stashes, rebases and
 conflict resolution are not implemented, and neither are file history or blame.
 
 ## Install

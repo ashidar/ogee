@@ -17,6 +17,10 @@ fi
 
 cp -R "$root/demo/." "$destination/"
 
+# Finder leaves .DS_Store files behind, and they would turn up in the Explorer
+# and shift the rows the tapes step through.
+find "$destination" -name .DS_Store -delete
+
 # The demo repository may have an extra local commit for manual experiments.
 # Keep the history below it.
 base=$(git -C "$destination" rev-list --skip=1 --max-count=1 HEAD || true)

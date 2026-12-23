@@ -11,11 +11,12 @@
 #   ? src/discounts.rs   new coupon module
 #   ? todo.md            untracked notes
 #
-# The recording starts in the Explorer, opens src/checkout.rs in the editor,
+# The recording starts in the Explorer and opens src/checkout.rs with `ctrl+p`,
 # adds a comment at the end and saves it. It then clicks the Source Control
 # activity, stages a few lines from the apply_coupon hunk, writes and commits a
-# message, and opens the graph. The edit and commit only touch the temporary
-# copy, so the scratch repository is left alone.
+# message, opens the graph, and finally opens the command palette from `ctrl+p`
+# with `>`, previews a colour theme and keeps it. The edit and commit only touch
+# the temporary copy, so the scratch repository is left alone.
 #
 # The click is injected by docs/demo.exp, because VHS cannot send mouse events.
 # The delay leaves enough time for the Explorer and editor sequence before the
@@ -40,9 +41,11 @@ Sleep 3.5s
 Show
 Sleep 500ms
 
-# Explorer: select and open checkout.rs.
-Type "j"
-Sleep 300ms
+# Palette: open the file by name, which does not depend on the tree order.
+Ctrl+P
+Sleep 800ms
+Type "checkout"
+Sleep 800ms
 Enter
 Sleep 1s
 
@@ -109,6 +112,21 @@ Tab
 Sleep 1.4s
 Type "j"
 Type "j"
+Sleep 2.0s
+
+# Command palette: open it from the file picker with `>`, then preview a theme
+# and keep it. Moving through the theme list recolours the whole screen.
+Ctrl+P
+Sleep 900ms
+Type ">"
+Sleep 900ms
+Type "/theme"
+Sleep 900ms
+Enter
+Sleep 900ms
+Type "tokyo"
+Sleep 1.8s
+Enter
 Sleep 2.0s
 
 Hide
