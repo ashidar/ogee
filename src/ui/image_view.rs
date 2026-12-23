@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn half_blocks_carry_both_pixel_colours() {
         let pixels = RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 255]));
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let lines = render_pixels(&pixels, Rect::new(0, 0, 2, 1), [0, 0, 0], &theme);
 
         assert_eq!(lines.len(), 1);
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn a_narrow_image_is_centred_in_the_editor_area() {
         let pixels = RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255]));
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let lines = render_pixels(&pixels, Rect::new(0, 0, 4, 1), [0, 0, 0], &theme);
 
         let content: String = lines[0]

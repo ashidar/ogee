@@ -52,6 +52,8 @@ pub enum Entry {
     Theme {
         kind: ThemeKind,
         label: &'static str,
+        /// Whether this is the theme in use.
+        current: bool,
     },
     File(String),
 }
@@ -77,6 +79,7 @@ impl Entry {
                     command.keys
                 }
             }
+            Entry::Theme { current: true, .. } => "current",
             Entry::Theme { .. } | Entry::File(_) => "",
         }
     }
@@ -90,13 +93,8 @@ pub struct Hit {
     pub indices: Vec<usize>,
 }
 
-/// The colour themes the picker offers, in display order. Adding a theme means
-/// adding a [`ThemeKind`] variant and a row here.
-pub const THEMES: &[(ThemeKind, &str)] = &[
-    (ThemeKind::Dark, "Dark (default)"),
-    (ThemeKind::Terminal, "Terminal colours"),
-];
-
+/// The colour themes the picker offers: the built-ins first, then the ported
+/// palettes alphabetically. [`ThemeKind::all`] owns the order.
 #[derive(Debug)]
 pub struct Palette {
     pub mode: Mode,
@@ -149,14 +147,27 @@ impl Palette {
         Self::new(Mode::Files, paths.into_iter().map(Entry::File).collect())
     }
 
-    pub fn themes() -> Self {
-        Self::new(
-            Mode::Themes,
-            THEMES
-                .iter()
-                .map(|(kind, label)| Entry::Theme { kind: *kind, label })
-                .collect(),
-        )
+    /// The colour themes the picker offers, with the cursor on `current`.
+    pub fn themes(current: ThemeKind) -> Self {
+        let entries: Vec<Entry> = ThemeKind::all()
+            .into_iter()
+            .map(|kind| Entry::Theme {
+                kind,
+                label: kind.label(),
+                current: kind == current,
+            })
+            .collect();
+        let mut palette = Self::new(Mode::Themes, entries);
+        if let Some(position) = palette.hits.iter().position(|hit| {
+            matches!(
+                palette.entries.get(hit.index),
+                Some(Entry::Theme { current: true, .. })
+            )
+        }) {
+            palette.cursor = position;
+            palette.ensure_visible();
+        }
+        palette
     }
 
     /// The "go to line" prompt lists nothing; the query is the line number.
@@ -341,8 +352,20 @@ mod tests {
 
     #[test]
     fn themes_list_every_kind() {
-        let palette = Palette::themes();
-        assert_eq!(palette.hits.len(), THEMES.len());
+        let palette = Palette::themes(ThemeKind::DARK);
+        assert_eq!(palette.hits.len(), ThemeKind::all().len());
+    }
+
+    #[test]
+    fn the_theme_picker_starts_on_the_active_theme() {
+        let palette = Palette::themes(ThemeKind::from_name("tokyonight").expect("theme"));
+        match palette.selected_entry() {
+            Some(Entry::Theme { kind, current, .. }) => {
+                assert_eq!(kind.name(), "tokyonight");
+                assert!(current);
+            }
+            other => panic!("expected the active theme, got {other:?}"),
+        }
     }
 
     #[test]

@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn hovering_an_unstaged_file_shows_discard_and_stage_actions() {
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let (line, actions) = file_row(
             &change("src/main.rs"),
             Group::Changes,
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn hovering_a_staged_file_shows_unstage_only() {
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let (line, actions) = file_row(
             &change("src/main.rs"),
             Group::Staged,
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn actions_are_hidden_when_the_row_is_not_hovered() {
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let (line, actions) = file_row(
             &change("src/main.rs"),
             Group::Changes,

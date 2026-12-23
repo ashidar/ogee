@@ -3923,7 +3923,7 @@ impl App {
                     .collect();
                 Palette::commands(&available, &self.recent_commands)
             }
-            PaletteMode::Themes => Palette::themes(),
+            PaletteMode::Themes => Palette::themes(self.config.theme),
             PaletteMode::Lines => Palette::lines(),
         });
     }
@@ -3967,6 +3967,18 @@ impl App {
                 if palette.mode == PaletteMode::Files && palette.query.is_empty() =>
             {
                 self.open_palette(PaletteMode::Commands);
+                return Ok(());
+            }
+            KeyCode::Char('/')
+                if palette.mode == PaletteMode::Files && palette.query.is_empty() =>
+            {
+                // `/theme` and friends work from the file list too; the slash
+                // itself belongs to the alias.
+                self.open_palette(PaletteMode::Commands);
+                if let Some(commands) = self.palette.as_mut() {
+                    commands.query.insert('/');
+                    commands.refilter();
+                }
                 return Ok(());
             }
             KeyCode::Char(c)
@@ -5933,6 +5945,29 @@ mod tests {
     }
 
     #[test]
+    fn a_leading_slash_switches_to_commands() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL))
+            .expect("key");
+        press(&mut app, KeyCode::Char('/'));
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Commands)
+        );
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.query.text()),
+            Some("/".to_string())
+        );
+
+        type_text(&mut app, "help");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.overlay, Some(Overlay::Help));
+    }
+
+    #[test]
     fn typing_greater_than_switches_between_files_and_commands() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
@@ -5970,7 +6005,15 @@ mod tests {
 
         let palette = app.palette.as_ref().expect("theme picker");
         assert_eq!(palette.mode, PaletteMode::Themes);
-        assert_eq!(palette.hits.len(), crate::palette::THEMES.len());
+        assert_eq!(palette.hits.len(), ThemeKind::all().len());
+        // The picker opens on the theme in use.
+        assert_eq!(
+            app.palette
+                .as_ref()
+                .and_then(|palette| palette.selected_entry())
+                .map(Entry::shortcut),
+            Some("current")
+        );
     }
 
     #[test]

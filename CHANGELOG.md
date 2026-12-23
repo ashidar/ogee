@@ -9,11 +9,19 @@ user-facing changes in the Git history.
 
 ### Added
 
+- 34 colour themes ported from opencode's built-in set (`tokyonight`,
+  `catppuccin`, `gruvbox`, `dracula`, `nord`, `solarized`, `kanagawa`,
+  `rosepine`, `one-dark`, `github`, `opencode`, `opencode-classic` and the
+  rest). `Preferences: Color Theme` lists them with the active one marked,
+  `theme = "<name>"` selects one from the configuration file, and an unknown
+  name is rejected while parsing. `scripts/gen-themes.py` regenerates the table
+  from opencode's `themes.json`.
 - A command palette. `ctrl+shift+p` or `F1` lists every command that applies to
   the current view with VS Code-style titles (`View: Toggle Word Wrap`), the key
   that runs it directly, and a short `/alias` such as `/help` or `/theme`.
-  `ctrl+p` opens the same box as a fuzzy file picker, `>` switches the file list
-  to commands, and `ctrl+g` jumps to a line in the active file.
+  `ctrl+p` opens the same box as a fuzzy file picker, `>` (or a leading `/`)
+  switches the file list to commands, and `ctrl+g` jumps to a line in the active
+  file.
 - `Preferences: Color Theme` picks a palette from a list and saves it,
   `Preferences: Open User Settings` opens `config.toml` in the editor, and
   `Preferences: Reload Settings` applies hand edits without a restart.

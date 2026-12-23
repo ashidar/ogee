@@ -305,7 +305,7 @@ Changes の上部にコミット入力があります。差分の確認、一部
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "dark"              # または "terminal" でターミナルの16色を使う
+theme = "dark"              # テーマピッカーの名前、または "terminal"
 icons = "nerd"              # "unicode" で Nerd Font なしでも表示可能
 diff_mode = "auto"          # auto, inline, side-by-side
 wrap = true                 # 両レイアウトで長い行を折り返す
@@ -319,6 +319,15 @@ show_graph = true
 `watch` はファイルが変わったときにステータスと差分を自動更新します。
 `refresh_debounce_ms` は最後のファイルシステムイベントから更新までの待ち時間です。
 遅いファイルシステムやネットワーク越しに作業するときは `watch = false` にしてください。
+
+`theme` にはピッカーに出る名前をそのまま書けます。`dark` は既定のエディタパレット、
+`terminal` はターミナル自身の16色、残りは opencode の組み込みテーマの移植です：
+`aura`、`ayu`、`carbonfox`、`catppuccin`（`catppuccin-frappe` / `catppuccin-macchiato` も）、
+`cobalt2`、`cursor`、`dracula`、`everforest`、`flexoki`、`github`、`gruvbox`、`kanagawa`、
+`lucent-orng`、`material`、`matrix`、`mercury`、`monokai`、`nightowl`、`nord`、`one-dark`、
+`opencode`、`opencode-classic`、`orng`、`osaka-jade`、`palenight`、`rosepine`、`solarized`、
+`synthwave84`、`tokyonight`、`vercel`、`vesper`、`zenburn`。未知の名前は設定の読み込み時に
+エラーになります。キーボードから切り替えるなら `/theme` を使ってください。
 
 サイドバー幅、サイドバイサイドの分割、セクションメニュー、`t` による差分レイアウト、
 `w` による折り返し設定は同じファイルに書き戻されるため、レイアウトは次回起動時に
@@ -360,8 +369,8 @@ CLI ツールで一般的な方式です。ogee は Homebrew のプレフィッ�
 - **レイアウトは VS Code の Source Control ビューに従います**: Explorer と Source
   Control を切り替えるアクティビティバー、Changes セクション上部のコミット入力、
   Changes の上に Staged Changes、右寄せのステータス文字、ステージアクション付きの
-  ハンクヘッダー、差分とファイル用のタブ。デフォルトのパレットはダークなエディタ
-  パレットで、`theme = "terminal"` を設定するとターミナルの色を継承します。
+  ハンクヘッダー、差分とファイル用のタブ。既定のパレットはダークなエディタパレットで、
+  `/theme` から移植したテーマか `terminal`（ターミナルの色を継承）を選べます。
 
 ## 開発
 
@@ -400,6 +409,10 @@ Nerd Font を導入し、tape の `Set FontFamily` を変更してください�
 
 翻訳はこのファイルの隣に `README.<言語>.md` として置きます（日本語なら
 `README.ja.md`）。追加・更新するときは、各ファイル先頭の言語バーを揃えてください。
+
+移植したカラーテーマは手書きではなく生成物です。`scripts/gen-themes.py` が opencode の
+`themes.json` を解決して `src/ui/theme/themes.rs` を書き出します。opencode 側でテーマが
+変わったら再実行してください（生成ファイルは直接編集しないでください）。
 
 ### バージョニングとリリース
 

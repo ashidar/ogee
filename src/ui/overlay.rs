@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn confirm_dialog_shows_the_key_hint_on_a_short_terminal() {
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("terminal");
         terminal
             .draw(|frame| {
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn confirm_dialog_grows_for_a_long_path() {
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let mut terminal = Terminal::new(TestBackend::new(80, 30)).expect("terminal");
         let long = format!("dir/{}", "a".repeat(120));
         terminal

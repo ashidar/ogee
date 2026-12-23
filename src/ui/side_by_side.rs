@@ -505,7 +505,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let rows = build(
             &diff,
             60,
@@ -556,7 +556,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let rows = build(
             &diff,
             60,
@@ -600,7 +600,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let rows = build(
             &diff,
             40,
@@ -655,7 +655,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let rows = build(
             &diff,
             40,
@@ -697,7 +697,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let selection = Some((DiffSide::Right, (0, 2), (0, 2)));
         let rows = build(
             &diff,
@@ -759,7 +759,7 @@ mod tests {
             }],
             ..FileDiff::default()
         };
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let rows = build(
             &diff,
             40,
@@ -786,7 +786,7 @@ mod tests {
 
     #[test]
     fn a_wide_glyph_in_a_one_column_cell_does_not_widen_it() {
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let line = line(LineKind::Del, "日");
         // width 9 leaves one column after the 8-column prefix; the glyph is
         // two columns wide and must be dropped rather than overflow the cell.

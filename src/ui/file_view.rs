@@ -426,7 +426,7 @@ mod tests {
     fn rust_lines_get_keyword_colours() {
         let file = file("main.rs", "fn main() { let x = 1; }");
         let (lines, _) = file.input.layout_with_source(80);
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         let colours: Vec<Color> = rows[0]
             .spans
@@ -442,7 +442,7 @@ mod tests {
         let file = file("README.md", "# a heading that wraps over lines");
         let (lines, _) = file.input.layout_with_source(8);
         assert!(lines.len() > 1);
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         for row in rows {
             for span in row.spans {
@@ -457,7 +457,7 @@ mod tests {
     fn plain_text_files_are_not_tokenised() {
         let file = file("notes.txt", "fn main");
         let (lines, _) = file.input.layout_with_source(80);
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         assert_eq!(rows[0].spans.len(), 1);
         assert_eq!(rows[0].spans[0].content, "fn main");
@@ -481,7 +481,7 @@ mod tests {
         let mut input = Input::default();
         input.set("abcdefgh\nxy");
         let (lines, _) = input.layout_with_source(5);
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
 
         let backend = TestBackend::new(3, 3);
         let mut terminal = Terminal::new(backend).expect("terminal");
@@ -509,7 +509,7 @@ mod tests {
         file.selection = Some(0);
 
         let (lines, _) = file.input.layout_with_source(80);
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         let selected = rows
             .iter()
@@ -527,7 +527,7 @@ mod tests {
         // the indentation disappears from every tab-indented file.
         let file = file("main.go", "\tfn main() {}");
         let (lines, _) = file.input.layout_with_source(80);
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let rows = render_lines(&file, &lines, 0, 10, &theme, None);
         let text: String = rows[0]
             .spans

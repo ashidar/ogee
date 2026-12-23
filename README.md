@@ -317,7 +317,7 @@ instead of freezing the terminal.
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "dark"              # or "terminal" for the terminal's 16 colours
+theme = "dark"              # any name from the theme picker, or "terminal"
 icons = "nerd"              # or "unicode" without a patched font
 diff_mode = "auto"          # auto, inline, side-by-side
 wrap = true                 # wrap long diff lines in both layouts
@@ -331,6 +331,17 @@ show_graph = true
 `watch` refreshes the status and diff automatically when files change;
 `refresh_debounce_ms` controls how long ogee waits after the last filesystem
 event. Set `watch = false` when working over a slow or network filesystem.
+
+`theme` takes any name the picker lists. `dark` is the default editor palette,
+`terminal` inherits your terminal's own 16 colours, and the rest are ports of
+opencode's built-in themes: `aura`, `ayu`, `carbonfox`, `catppuccin` (plus
+`catppuccin-frappe` and `catppuccin-macchiato`), `cobalt2`, `cursor`, `dracula`,
+`everforest`, `flexoki`, `github`, `gruvbox`, `kanagawa`, `lucent-orng`,
+`material`, `matrix`, `mercury`, `monokai`, `nightowl`, `nord`, `one-dark`,
+`opencode`, `opencode-classic`, `orng`, `osaka-jade`, `palenight`, `rosepine`,
+`solarized`, `synthwave84`, `tokyonight`, `vercel`, `vesper` and `zenburn`. An
+unknown name is rejected when the file is parsed; `/theme` switches without
+leaving the keyboard.
 
 Changing the sidebar width, the side-by-side split, the section menu, the `t`
 diff layout or the `w` line-wrapping setting writes these values back to the
@@ -376,7 +387,8 @@ stderr; ogee then starts with defaults for that run.
   Explorer and Source Control, commit input at the top of the Changes section,
   Staged Changes above Changes, right-aligned status letters, hunk headers with
   stage actions, and tabs for diffs and files. The default palette is a dark
-  editor palette; set `theme = "terminal"` to inherit your terminal colours.
+  editor palette; `/theme` picks one of the ported themes or `terminal` to
+  inherit your terminal colours.
 
 ## Development
 
@@ -416,6 +428,10 @@ written to `docs/screenshot-changes.png`, `docs/screenshot-graph.png` and
 Translations live next to this file as `README.<lang>.md` (`README.ja.md` for
 Japanese). When you add or update one, keep the language bar at the top in sync
 across every file.
+
+The ported colour themes are generated, not hand-written: `scripts/gen-themes.py`
+resolves opencode's `themes.json` and writes `src/ui/theme/themes.rs`. Re-run it
+after opencode changes its themes, and never edit the generated file by hand.
 
 ### Versioning and releases
 

@@ -47,13 +47,53 @@ pub enum DiffMode {
     SideBySide,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum ThemeKind {
-    #[serde(rename = "dark", alias = "vscode")]
-    #[default]
-    Dark,
-    Terminal,
+/// A named colour theme. The palettes live in [`crate::ui::theme`], so the
+/// configuration only has to store the name; an unknown name is rejected when
+/// the file is parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThemeKind(&'static str);
+
+impl ThemeKind {
+    pub const DARK: Self = Self("dark");
+    pub const TERMINAL: Self = Self("terminal");
+
+    pub fn name(self) -> &'static str {
+        self.0
+    }
+
+    /// Label shown in the theme picker.
+    pub fn label(self) -> &'static str {
+        crate::ui::theme::label(self.0)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        crate::ui::theme::canonical(name).map(Self)
+    }
+
+    /// Every theme, the built-ins first.
+    pub fn all() -> Vec<Self> {
+        crate::ui::theme::names().into_iter().map(Self).collect()
+    }
+}
+
+impl Default for ThemeKind {
+    fn default() -> Self {
+        Self::DARK
+    }
+}
+
+impl Serialize for ThemeKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ThemeKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        ThemeKind::from_name(&name)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown theme {name:?}")))
+    }
 }
 
 /// Glyph set used for icons in the activity bar and lists.
@@ -73,7 +113,7 @@ impl Default for Config {
             watch: true,
             refresh_debounce_ms: 300,
             context_lines: 3,
-            theme: ThemeKind::Dark,
+            theme: ThemeKind::DARK,
             icons: IconStyle::Nerd,
             diff_mode: DiffMode::Auto,
             wrap: true,
@@ -168,6 +208,26 @@ mod tests {
         assert!(!config.watch);
         assert!(config.wrap);
         assert_eq!(config.side_by_side_split, 50);
+    }
+
+    #[test]
+    fn theme_names_are_validated() {
+        let config: Config = toml::from_str("theme = \"tokyonight\"").expect("config");
+        assert_eq!(config.theme.name(), "tokyonight");
+        // The pre-2.0 spelling still works.
+        let config: Config = toml::from_str("theme = \"vscode\"").expect("config");
+        assert_eq!(config.theme.name(), "dark");
+        assert!(toml::from_str::<Config>("theme = \"nope\"").is_err());
+    }
+
+    #[test]
+    fn the_theme_is_written_back_as_a_name() {
+        let config = Config {
+            theme: ThemeKind::from_name("gruvbox").expect("theme"),
+            ..Config::default()
+        };
+        let text = toml::to_string(&config).expect("toml");
+        assert!(text.contains("theme = \"gruvbox\""), "{text}");
     }
 
     #[test]

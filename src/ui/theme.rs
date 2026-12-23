@@ -1,10 +1,52 @@
-//! Colour palettes. The default is a dark editor palette; `theme = "terminal"`
-//! falls back to the terminal's own 16 colours.
+//! Colour palettes.
+//!
+//! `dark` is the editor palette ogee shipped with; `terminal` falls back to the
+//! terminal's own 16 colours. The rest are ports of opencode's built-in themes,
+//! generated into [`themes`] by `scripts/gen-themes.py`.
 
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::config::ThemeKind;
 use crate::syntax::TokenKind;
+
+mod themes;
+
+pub(crate) use themes::PALETTES;
+
+/// The slots a ported theme fills. Everything else in [`Theme`] is derived, so
+/// the generated table stays close to the source document.
+pub(crate) struct Palette {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub background: Color,
+    pub surface: Color,
+    pub raised: Color,
+    pub raised_high: Color,
+    pub border: Color,
+    pub text: Color,
+    pub muted: Color,
+    pub accent: Color,
+    pub selection: Color,
+    pub selection_text: Color,
+    pub added_bg: Color,
+    pub added_fg: Color,
+    pub removed_bg: Color,
+    pub removed_fg: Color,
+    pub hunk_bg: Color,
+    pub hunk_fg: Color,
+    pub warning: Color,
+    pub error: Color,
+    pub info: Color,
+    pub syntax_keyword: Color,
+    pub syntax_type: Color,
+    pub syntax_function: Color,
+    pub syntax_string: Color,
+    pub syntax_number: Color,
+    pub syntax_comment: Color,
+    pub syntax_heading: Color,
+    pub syntax_link: Color,
+    pub syntax_code: Color,
+    pub match_bg: Color,
+}
 
 #[derive(Debug, Clone)]
 pub struct Theme {
@@ -53,10 +95,72 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn for_kind(kind: ThemeKind) -> Self {
-        match kind {
-            ThemeKind::Dark => Self::dark(),
-            ThemeKind::Terminal => Self::terminal(),
+    /// The palette for a configured theme name.
+    pub fn for_kind(kind: crate::config::ThemeKind) -> Self {
+        Self::for_name(kind.name())
+    }
+
+    /// The theme stored under `name`, falling back to the default palette when
+    /// the name is not one of [`names`].
+    pub fn for_name(name: &str) -> Self {
+        match canonical(name) {
+            Some("terminal") => Self::terminal(),
+            Some("dark") | None => Self::dark(),
+            Some(other) => PALETTES
+                .iter()
+                .find(|palette| palette.name == other)
+                .map(Self::from_palette)
+                .unwrap_or_else(Self::dark),
+        }
+    }
+
+    /// Fill the slots a ported palette leaves out.
+    fn from_palette(palette: &Palette) -> Self {
+        Self {
+            sidebar_bg: palette.surface,
+            editor_bg: palette.background,
+            input_bg: palette.raised,
+            input_bg_focus: palette.raised_high,
+            gutter_bg: palette.surface,
+            panel_border: palette.border,
+            border_hover: lighten(palette.border, 0.30),
+            text: palette.text,
+            dim: palette.muted,
+            selection: palette.selection,
+            inactive_selection: palette.raised_high,
+            text_selection: palette.selection,
+            hover: palette.raised_high,
+            selection_text: palette.selection_text,
+            accent: palette.accent,
+            accent_hover: lighten(palette.accent, 0.18),
+            status_fg: palette.text,
+            added_bg: palette.added_bg,
+            added_fg: palette.added_fg,
+            removed_bg: palette.removed_bg,
+            removed_fg: palette.removed_fg,
+            hunk_bg: palette.hunk_bg,
+            hunk_fg: palette.hunk_fg,
+            badge_modified: palette.warning,
+            badge_added: palette.added_fg,
+            badge_deleted: palette.removed_fg,
+            badge_renamed: palette.info,
+            badge_untracked: palette.added_fg,
+            badge_conflict: palette.error,
+            syntax_keyword: palette.syntax_keyword,
+            syntax_type: palette.syntax_type,
+            syntax_function: palette.syntax_function,
+            syntax_string: palette.syntax_string,
+            syntax_number: palette.syntax_number,
+            syntax_comment: palette.syntax_comment,
+            // The source documents have no dedicated constant or property
+            // tokens; these read closest to what the editor shows.
+            syntax_constant: palette.syntax_number,
+            syntax_property: palette.accent,
+            syntax_heading: palette.syntax_heading,
+            syntax_link: palette.syntax_link,
+            syntax_code: palette.syntax_code,
+            search_match_bg: palette.match_bg,
+            search_match_fg: palette.background,
         }
     }
 
@@ -188,6 +292,133 @@ impl Theme {
                 .fg(self.syntax_link)
                 .add_modifier(Modifier::UNDERLINED),
             TokenKind::Code => Style::default().fg(self.syntax_code),
+        }
+    }
+}
+
+/// The canonical name for a configured theme, accepting the names in
+/// [`names`] and the `vscode` alias for `dark`.
+pub(crate) fn canonical(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    if name.eq_ignore_ascii_case("dark") || name.eq_ignore_ascii_case("vscode") {
+        return Some("dark");
+    }
+    if name.eq_ignore_ascii_case("terminal") {
+        return Some("terminal");
+    }
+    PALETTES
+        .iter()
+        .find(|palette| palette.name.eq_ignore_ascii_case(name))
+        .map(|palette| palette.name)
+}
+
+/// Every theme name, in picker order: the built-ins first, then the ported
+/// palettes alphabetically (the generator sorts them).
+pub(crate) fn names() -> Vec<&'static str> {
+    let mut names = vec!["dark", "terminal"];
+    names.extend(PALETTES.iter().map(|palette| palette.name));
+    names
+}
+
+/// The label shown in the theme picker.
+pub(crate) fn label(name: &'static str) -> &'static str {
+    match name {
+        "dark" => "Dark (default)",
+        "terminal" => "Terminal colours",
+        other => PALETTES
+            .iter()
+            .find(|palette| palette.name == other)
+            .map(|palette| palette.label)
+            .unwrap_or(other),
+    }
+}
+
+/// Blend a colour toward white, used for hover states the source document has
+/// no token for.
+fn lighten(color: Color, amount: f32) -> Color {
+    let Color::Rgb(r, g, b) = color else {
+        return color;
+    };
+    let mix = |channel: u8| -> u8 {
+        let value = f32::from(channel);
+        (value + (255.0 - value) * amount).round() as u8
+    };
+    Color::Rgb(mix(r), mix(g), mix(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_name_resolves_to_a_theme() {
+        for name in names() {
+            // `terminal` deliberately leaves everything to the terminal's own
+            // colours, so there is nothing to compare.
+            if name == "terminal" {
+                continue;
+            }
+            let theme = Theme::for_name(name);
+            assert_ne!(theme.text, theme.editor_bg, "{name} has no text contrast");
+            assert_ne!(theme.accent, theme.editor_bg, "{name} has no accent");
+        }
+    }
+
+    #[test]
+    fn palettes_have_unique_names_and_labels() {
+        let mut names: Vec<_> = PALETTES.iter().map(|palette| palette.name).collect();
+        names.sort_unstable();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count, "duplicate palette names");
+
+        let mut labels: Vec<_> = PALETTES.iter().map(|palette| palette.label).collect();
+        labels.sort_unstable();
+        let count = labels.len();
+        labels.dedup();
+        assert_eq!(labels.len(), count, "duplicate palette labels");
+    }
+
+    #[test]
+    fn opencode_theme_names_are_accepted() {
+        assert_eq!(canonical("tokyonight"), Some("tokyonight"));
+        assert_eq!(canonical("TokyoNight"), Some("tokyonight"));
+        assert_eq!(canonical("one-dark"), Some("one-dark"));
+        assert_eq!(canonical("vscode"), Some("dark"));
+        assert_eq!(canonical("nope"), None);
+    }
+
+    #[test]
+    fn terminal_and_dark_stay_first_in_the_picker() {
+        let names = names();
+        assert_eq!(&names[..2], &["dark", "terminal"]);
+    }
+
+    #[test]
+    fn unknown_names_fall_back_to_the_default() {
+        let theme = Theme::for_name("nope");
+        assert_eq!(theme.editor_bg, Theme::for_name("dark").editor_bg);
+    }
+
+    #[test]
+    fn ported_palettes_keep_the_source_colours() {
+        let theme = Theme::for_name("tokyonight");
+        assert_eq!(theme.editor_bg, Color::Rgb(26, 27, 38));
+        assert_eq!(theme.text, Color::Rgb(200, 211, 245));
+        assert_eq!(theme.accent, Color::Rgb(130, 170, 255));
+    }
+
+    #[test]
+    fn hover_colours_are_lighter_than_the_base() {
+        for palette in PALETTES {
+            let theme = Theme::from_palette(palette);
+            let Color::Rgb(r, _, _) = theme.accent else {
+                panic!("{} is not RGB", palette.name)
+            };
+            let Color::Rgb(hover, _, _) = theme.accent_hover else {
+                panic!("{} hover is not RGB", palette.name)
+            };
+            assert!(hover >= r, "{} hover is darker", palette.name);
         }
     }
 }

@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn badge_is_an_accent_pill_with_padding() {
-        let theme = Theme::for_kind(crate::config::ThemeKind::Dark);
+        let theme = Theme::for_kind(crate::config::ThemeKind::DARK);
         let line = badge_line("7", &theme);
         assert_eq!(line.spans[0].content, " 7 ");
         assert_eq!(line.spans[0].style.bg, Some(theme.accent));

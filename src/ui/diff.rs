@@ -1127,7 +1127,7 @@ mod tests {
 
     #[test]
     fn inline_selection_leaves_the_line_numbers_unselected() {
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let line = DiffLine {
             kind: LineKind::Add,
             text: "value".to_string(),
@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn wraps_inline_diff_lines_with_aligned_continuations() {
-        let theme = Theme::for_kind(ThemeKind::Dark);
+        let theme = Theme::for_kind(ThemeKind::DARK);
         let line = DiffLine {
             kind: LineKind::Add,
             text: "abcdefghijklmnopqrstuvwxyz".to_string(),
