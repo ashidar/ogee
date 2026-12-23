@@ -7,6 +7,13 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+### Changed
+
+- The demo GIF and the README screenshots were re-recorded with the command
+  field in the top row. The recordings now open `src/checkout.rs` through the
+  palette instead of stepping through the tree, so they no longer depend on the
+  scratch repository's contents.
+
 ## [2.3.0] - 2026-12-24
 
 ### Added

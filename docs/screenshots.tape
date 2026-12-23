@@ -20,17 +20,19 @@ Set BorderRadius 6
 Set TypingSpeed 40ms
 Set PlaybackSpeed 1.15
 
-# Explorer and editor: open checkout.rs from the file tree.
+# Explorer and editor: open checkout.rs through the palette.
 Hide
 Type 'DEMO_EXPLORER=1 docs/run-demo.sh'
 Enter
 Sleep 2.4s
 Show
 Sleep 900ms
-Type "j"
-Sleep 400ms
+Ctrl+P
+Sleep 700ms
+Type "checkout"
+Sleep 700ms
 Enter
-Sleep 2.0s
+Sleep 1.5s
 Escape
 Sleep 300ms
 Type "g"
