@@ -355,7 +355,9 @@ show_graph = true
 `lucent-orng`、`material`、`matrix`、`mercury`、`monokai`、`nightowl`、`nord`、`one-dark`、
 `opencode`、`opencode-classic`、`orng`、`osaka-jade`、`palenight`、`rosepine`、`solarized`、
 `synthwave84`、`tokyonight`、`vercel`、`vesper`、`zenburn`。未知の名前は設定の読み込み時に
-エラーになります。キーボードから切り替えるなら `/theme` を使ってください。
+エラーになります。`/theme` でピッカーが開き、`↑` / `↓` でカーソル上のテーマを
+プレビュー、`Enter` で確定、`Esc` で保存済みのテーマに戻ります。`Enter` するまで
+設定ファイルには書き込まれません。
 
 サイドバー幅、サイドバイサイドの分割、セクションメニュー、`t` による差分レイアウト、
 `w` による折り返し設定は同じファイルに書き戻されるため、レイアウトは次回起動時に

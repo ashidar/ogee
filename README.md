@@ -368,8 +368,9 @@ opencode's built-in themes: `aura`, `ayu`, `carbonfox`, `catppuccin` (plus
 `material`, `matrix`, `mercury`, `monokai`, `nightowl`, `nord`, `one-dark`,
 `opencode`, `opencode-classic`, `orng`, `osaka-jade`, `palenight`, `rosepine`,
 `solarized`, `synthwave84`, `tokyonight`, `vercel`, `vesper` and `zenburn`. An
-unknown name is rejected when the file is parsed; `/theme` switches without
-leaving the keyboard.
+unknown name is rejected when the file is parsed. `/theme` opens the picker:
+`↑` / `↓` preview the theme under the cursor, `Enter` keeps it and `Esc` goes
+back to the saved one. Nothing is written until `Enter`.
 
 Changing the sidebar width, the side-by-side split, the section menu, the `t`
 diff layout or the `w` line-wrapping setting writes these values back to the

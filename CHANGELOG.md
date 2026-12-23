@@ -27,6 +27,9 @@ user-facing changes in the Git history.
   `Preferences: Reload Settings` applies hand edits without a restart.
 - `File: Close Tab`, `View: Next Tab` / `Previous Tab` and `File: Save All` are
   reachable from the palette.
+- The colour theme picker previews the theme under the cursor as you move
+  through the list; `Enter` keeps it and `Esc` goes back to the saved one. The
+  configuration is only written on `Enter`.
 
 ## [2.0.0] - 2026-12-23
 

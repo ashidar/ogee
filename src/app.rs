@@ -3935,9 +3935,18 @@ impl App {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
 
         match key.code {
-            // Closing the palette must never quit the application.
-            KeyCode::Esc => return Ok(()),
-            KeyCode::Char('c') if control => return Ok(()),
+            // Closing the palette must never quit the application, and an
+            // unconfirmed theme preview goes back to the saved palette.
+            KeyCode::Esc => {
+                self.palette = Some(palette);
+                self.close_palette();
+                return Ok(());
+            }
+            KeyCode::Char('c') if control => {
+                self.palette = Some(palette);
+                self.close_palette();
+                return Ok(());
+            }
             KeyCode::Enter => {
                 self.palette = Some(palette);
                 return self.accept_palette();
@@ -3993,7 +4002,36 @@ impl App {
         }
 
         self.palette = Some(palette);
+        self.preview_selected_theme();
         Ok(())
+    }
+
+    /// Close the palette, undoing a theme the picker was previewing.
+    fn close_palette(&mut self) {
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|palette| palette.mode == PaletteMode::Themes)
+        {
+            self.theme = Theme::for_name(self.config.theme.name());
+        }
+        self.palette = None;
+    }
+
+    /// Show the theme under the cursor without saving it. The configuration
+    /// keeps the old name until `Enter`, so a preview never leaks into the
+    /// file.
+    fn preview_selected_theme(&mut self) {
+        let Some(Entry::Theme { kind, .. }) = self
+            .palette
+            .as_ref()
+            .filter(|palette| palette.mode == PaletteMode::Themes)
+            .and_then(|palette| palette.selected_entry())
+            .cloned()
+        else {
+            return;
+        };
+        self.theme = Theme::for_name(kind.name());
     }
 
     fn accept_palette(&mut self) -> Result<()> {
@@ -6014,6 +6052,31 @@ mod tests {
                 .map(Entry::shortcut),
             Some("current")
         );
+    }
+
+    #[test]
+    fn the_theme_picker_previews_and_esc_restores() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        open_commands(&mut app);
+        type_text(&mut app, "/theme");
+        press(&mut app, KeyCode::Enter);
+
+        let saved = app.config.theme;
+        let before = app.theme.text;
+        press(&mut app, KeyCode::Down);
+        assert_ne!(app.theme.text, before, "the preview did not apply");
+        assert_eq!(
+            app.config.theme, saved,
+            "a preview must not touch the config"
+        );
+
+        press(&mut app, KeyCode::Esc);
+        assert!(app.palette.is_none());
+        assert_eq!(app.theme.text, before, "esc did not restore the theme");
+        assert_eq!(app.config.theme, saved);
     }
 
     #[test]

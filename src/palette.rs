@@ -39,7 +39,7 @@ impl Mode {
         match self {
             Mode::Files => "enter open · esc cancel",
             Mode::Commands => "enter run · > commands · esc cancel",
-            Mode::Themes => "enter apply · esc cancel",
+            Mode::Themes => "↑↓ preview · enter apply · esc cancel",
             Mode::Lines => "enter go · esc cancel",
         }
     }
