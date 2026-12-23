@@ -5,7 +5,7 @@ All notable changes to ogee are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-23
 
 ### Added
 
@@ -211,6 +211,7 @@ user-facing changes in the Git history.
 
 Earlier releases are available from the Git tags and the GitHub releases page.
 
+[2.1.0]: https://github.com/ashidar/ogee/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/ashidar/ogee/compare/v1.4.0...v2.0.0
 [1.4.0]: https://github.com/ashidar/ogee/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/ashidar/ogee/compare/v1.2.4...v1.3.0
