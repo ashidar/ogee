@@ -5,7 +5,7 @@ All notable changes to ogee are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
-## [2.2.0] - 2026-12-24
+## [Unreleased]
 
 ### Added
 
@@ -14,6 +14,11 @@ user-facing changes in the Git history.
   shortcuts otherwise, carries the mode name on the right, and opens the command
   list when clicked. The result list dropped below it, so the input no longer
   moves between opening and typing.
+
+## [2.2.0] - 2026-12-24
+
+### Added
+
 - The colour theme picker previews the theme under the cursor as you move
   through the list; `Enter` keeps it and `Esc` goes back to the saved one. The
   configuration is only written on `Enter`.
