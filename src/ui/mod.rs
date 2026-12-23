@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod changes;
+pub mod command_bar;
 pub mod commit;
 pub mod diff;
 pub mod explorer;
@@ -40,7 +41,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         area,
     );
 
-    if area.height < 5 || area.width < 40 {
+    if area.height < 6 || area.width < 40 {
         frame.render_widget(
             Paragraph::new("Terminal too small for ogee").style(Style::default().fg(theme.text)),
             area,
@@ -48,7 +49,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    let body = area;
+    // The command bar keeps one row at the top for the whole window; every
+    // other pane is laid out below it.
+    let bar = Rect { height: 1, ..area };
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height - 1,
+        ..area
+    };
+    command_bar::render(frame, bar, app);
+    app.hits.command_bar = command_bar::rect(bar);
 
     app.terminal_width = body.width;
     let min_sidebar = 24u16
@@ -219,7 +229,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     toast::render(frame, area, app);
     overlay::render(frame, area, app);
-    palette::render(frame, area, app);
+    palette::render(frame, body, app);
 }
 
 fn draw_title(frame: &mut Frame, area: Rect, app: &mut App) {

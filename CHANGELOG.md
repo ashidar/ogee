@@ -9,6 +9,11 @@ user-facing changes in the Git history.
 
 ### Added
 
+- The command palette's input is now a centred field in the top row of the
+  window, always visible: it shows the query while a list is open and the
+  shortcuts otherwise, carries the mode name on the right, and opens the command
+  list when clicked. The result list dropped below it, so the input no longer
+  moves between opening and typing.
 - The colour theme picker previews the theme under the cursor as you move
   through the list; `Enter` keeps it and `Esc` goes back to the saved one. The
   configuration is only written on `Enter`.

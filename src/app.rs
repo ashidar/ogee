@@ -423,6 +423,8 @@ impl Confirm {
 /// Areas recorded during rendering so mouse events can be routed.
 #[derive(Debug, Default)]
 pub struct HitAreas {
+    /// The always-visible command bar at the top of the window.
+    pub command_bar: Rect,
     pub commit_input: Rect,
     pub commit_button: Rect,
     pub commit_chevron: Rect,
@@ -4477,6 +4479,12 @@ impl App {
     fn on_click(&mut self, column: u16, row: u16) {
         let position = Position::new(column, row);
         self.update_hover(column, row);
+
+        // The command bar is a button for the command list.
+        if self.hits.command_bar.contains(position) {
+            self.open_palette(PaletteMode::Commands);
+            return;
+        }
 
         if let Some((_, index, action)) = self
             .hits

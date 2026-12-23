@@ -26,11 +26,29 @@ impl Mode {
         }
     }
 
-    /// Prefix drawn before the query. Only commands use VS Code's `>`.
+    /// Prefix drawn before the query. The right-hand label says which list is
+    /// open, so every mode shares the command centre's `>`.
     pub fn prompt(self) -> &'static str {
+        ">"
+    }
+
+    /// Short name shown at the right of the command bar.
+    pub fn name(self) -> &'static str {
         match self {
-            Mode::Commands => ">",
-            Mode::Files | Mode::Themes | Mode::Lines => " ",
+            Mode::Files => "Files",
+            Mode::Commands => "Commands",
+            Mode::Themes => "Theme",
+            Mode::Lines => "Go to Line",
+        }
+    }
+
+    /// Dim placeholder drawn while the query is empty.
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            Mode::Files => "Search files by name",
+            Mode::Commands => "Type a command",
+            Mode::Themes => "Choose a theme",
+            Mode::Lines => "Line number",
         }
     }
 

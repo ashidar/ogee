@@ -176,6 +176,10 @@ opening a folder starts in the file tree.
 
 **Command palette**
 
+The top row of the window holds an always-visible command field, centred like
+VS Code's command centre: it shows the query while a list is open and the
+shortcuts otherwise, and clicking it opens the command list.
+
 | Key | Action |
 | --- | --- |
 | `ctrl+p` | go to file: fuzzy search over the working tree |
