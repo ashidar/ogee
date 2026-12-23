@@ -1,6 +1,6 @@
 [English](README.md) | 日本語
 
-# <img src="docs/icon.png" width="48" alt="og"> ogee
+# ogee
 
 ファイルを見て、編集して、コミットする。ターミナルで。
 

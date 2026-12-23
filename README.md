@@ -1,6 +1,6 @@
 English | [日本語](README.ja.md)
 
-# <img src="docs/icon.png" width="48" alt="og"> ogee
+# ogee
 
 A terminal workspace for browsing, editing and committing.
 

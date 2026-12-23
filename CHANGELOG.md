@@ -43,7 +43,8 @@ user-facing changes in the Git history.
 
 ### Added
 
-- The project has an icon; `docs/icon.png` heads the README.
+- The project has an icon (`docs/icon.png`) for the GitHub avatar and
+  packaging.
 
 ## [1.4.0] - 2026-12-19
 
