@@ -146,6 +146,21 @@ opening a folder starts in the file tree.
 | `↑` / `↓` | move between message lines while editing |
 | `esc` | leave the commit message / return to the list |
 
+**Command palette**
+
+| Key | Action |
+| --- | --- |
+| `ctrl+p` | go to file: fuzzy search over the working tree |
+| `ctrl+shift+p`, `F1` | command palette; type `>` to switch to commands from the file list |
+| `ctrl+g` | go to line in the active file |
+| `↑` / `↓`, `PgUp` / `PgDn` | move through the results |
+| `enter` | open the file / run the command |
+| `esc` | close the palette |
+
+Every command also has a short `/alias` (`/help`, `/theme`, `/save`, …). Typing `/`
+filters by alias and falls back to the VS Code-style title, so `/word wrap` works
+too. Commands that do not apply to the current view are left out of the list.
+
 **Global**
 
 | Key | Action |

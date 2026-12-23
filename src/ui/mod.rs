@@ -13,6 +13,7 @@ pub mod graph;
 pub mod image_view;
 pub mod menu;
 pub mod overlay;
+pub mod palette;
 pub mod repositories;
 pub mod search;
 pub mod side_by_side;
@@ -218,6 +219,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     toast::render(frame, area, app);
     overlay::render(frame, area, app);
+    palette::render(frame, area, app);
 }
 
 fn draw_title(frame: &mut Frame, area: Rect, app: &mut App) {

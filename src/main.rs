@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use anyhow::Context;
 use clap::Parser;
 use ratatui::crossterm::cursor::SetCursorStyle;
-use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use ratatui::crossterm::event::{
+    DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+};
 use ratatui::crossterm::execute;
 
 use ogee::app;
@@ -45,6 +47,12 @@ fn main() -> anyhow::Result<()> {
 
     if let Err(err) = execute!(
         std::io::stdout(),
+        // Lets terminals that support the kitty keyboard protocol report
+        // `ctrl+shift+p` apart from `ctrl+p`. Terminals without support ignore
+        // the sequence and the palette falls back to `F1` and `>`.
+        ratatui::crossterm::event::PushKeyboardEnhancementFlags(
+            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES,
+        ),
         EnableMouseCapture,
         SetCursorStyle::SteadyBar
     ) {
@@ -54,6 +62,7 @@ fn main() -> anyhow::Result<()> {
     std::panic::set_hook(Box::new(move |info| {
         let _ = execute!(
             std::io::stdout(),
+            PopKeyboardEnhancementFlags,
             DisableMouseCapture,
             SetCursorStyle::DefaultUserShape
         );
@@ -64,6 +73,7 @@ fn main() -> anyhow::Result<()> {
 
     let _ = execute!(
         std::io::stdout(),
+        PopKeyboardEnhancementFlags,
         DisableMouseCapture,
         SetCursorStyle::DefaultUserShape
     );

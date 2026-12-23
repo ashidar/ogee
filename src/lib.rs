@@ -7,12 +7,15 @@
 
 pub mod app;
 pub mod clipboard;
+pub mod command;
 pub mod config;
 pub mod explorer;
 pub mod file_search;
+pub mod fuzzy;
 pub mod git;
 pub mod image_preview;
 pub mod input;
+pub mod palette;
 pub mod search;
 pub mod syntax;
 pub mod ui;

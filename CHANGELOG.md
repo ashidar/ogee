@@ -5,6 +5,21 @@ All notable changes to ogee are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
+## [Unreleased]
+
+### Added
+
+- A command palette. `ctrl+shift+p` or `F1` lists every command that applies to
+  the current view with VS Code-style titles (`View: Toggle Word Wrap`), the key
+  that runs it directly, and a short `/alias` such as `/help` or `/theme`.
+  `ctrl+p` opens the same box as a fuzzy file picker, `>` switches the file list
+  to commands, and `ctrl+g` jumps to a line in the active file.
+- `Preferences: Color Theme` picks a palette from a list and saves it,
+  `Preferences: Open User Settings` opens `config.toml` in the editor, and
+  `Preferences: Reload Settings` applies hand edits without a restart.
+- `File: Close Tab`, `View: Next Tab` / `Previous Tab` and `File: Save All` are
+  reachable from the palette.
+
 ## [2.0.0] - 2026-12-23
 
 ### Changed

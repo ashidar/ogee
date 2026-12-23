@@ -17,7 +17,8 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::{Position, Rect};
 
-use crate::config::{Config, IconStyle};
+use crate::command::CommandId;
+use crate::config::{Config, IconStyle, ThemeKind};
 use crate::explorer::Explorer;
 use crate::file_search;
 use crate::git::Repo;
@@ -28,6 +29,7 @@ use crate::git::patch::{self, Direction, HunkSelection};
 use crate::git::status::{self, Change, Status};
 use crate::image_preview::{ImagePreview, is_image_path};
 use crate::input::Input;
+use crate::palette::{Entry, Mode as PaletteMode, Palette};
 use crate::search::{self, Search, SearchField, SearchRow};
 use crate::ui;
 use crate::ui::side_by_side::{MAX_SPLIT, MIN_SPLIT};
@@ -522,6 +524,10 @@ pub struct App {
     pub list_view_height: usize,
     pub overlay: Option<Overlay>,
     pub overlay_offset: usize,
+    /// The palette, when it is open. It sits above every other overlay.
+    pub palette: Option<Palette>,
+    /// Commands run through the palette, most recent first.
+    pub recent_commands: Vec<CommandId>,
     pub confirm: Option<Confirm>,
     pub message: Input,
     pub editing: bool,
@@ -653,6 +659,8 @@ impl App {
             list_view_height: 0,
             overlay: None,
             overlay_offset: 0,
+            palette: None,
+            recent_commands: Vec::new(),
             confirm: None,
             message: Input::default(),
             editing: false,
@@ -2624,6 +2632,10 @@ impl App {
         self.hover_commit_input = false;
         self.hover_commit_option = None;
 
+        if self.palette.is_some() {
+            return self.handle_palette_key(key);
+        }
+
         if self.rename.is_some() {
             self.handle_rename_key(key);
             return Ok(());
@@ -2646,6 +2658,28 @@ impl App {
 
         if self.confirm.is_some() {
             self.handle_confirm_key(key);
+            return Ok(());
+        }
+
+        // Palette shortcuts work in every activity, including while a file is
+        // being edited.
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if control && shift && !alt && matches!(key.code, KeyCode::Char('p' | 'P')) {
+            self.open_palette(PaletteMode::Commands);
+            return Ok(());
+        }
+        if control && !shift && !alt && key.code == KeyCode::Char('p') {
+            self.open_palette(PaletteMode::Files);
+            return Ok(());
+        }
+        if key.code == KeyCode::F(1) && !control && !alt {
+            self.open_palette(PaletteMode::Commands);
+            return Ok(());
+        }
+        if control && !shift && !alt && key.code == KeyCode::Char('g') {
+            self.open_palette(PaletteMode::Lines);
             return Ok(());
         }
 
@@ -3751,6 +3785,11 @@ impl App {
         if self.rename.is_some() || self.confirm.is_some() || self.overlay.is_some() {
             return;
         }
+        // The palette is keyboard driven; a click must not reach the rows it
+        // covers.
+        if self.palette.is_some() {
+            return;
+        }
         let position = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
@@ -3858,6 +3897,318 @@ impl App {
         if let Err(err) = self.config.save() {
             self.set_error(format!("failed to save config: {err:#}"));
         }
+    }
+
+    // ---- command palette -------------------------------------------------
+
+    /// Open the palette above everything else. The file list is walked on each
+    /// open, which keeps it in step with files created or deleted since the
+    /// last time (`git ls-files` is quick) without an index to invalidate.
+    fn open_palette(&mut self, mode: PaletteMode) {
+        if mode == PaletteMode::Lines && self.active_file_tab().is_none() {
+            self.set_info("Open a file before jumping to a line".to_string());
+            return;
+        }
+        self.overlay = None;
+        self.menu_open = false;
+        self.confirm = None;
+        self.commit_options_open = false;
+        self.palette = Some(match mode {
+            PaletteMode::Files => Palette::files(search::list_files(&self.repo)),
+            PaletteMode::Commands => {
+                let available: Vec<CommandId> = crate::command::COMMANDS
+                    .iter()
+                    .map(|command| command.id)
+                    .filter(|id| self.command_available(*id))
+                    .collect();
+                Palette::commands(&available, &self.recent_commands)
+            }
+            PaletteMode::Themes => Palette::themes(),
+            PaletteMode::Lines => Palette::lines(),
+        });
+    }
+
+    fn handle_palette_key(&mut self, key: KeyEvent) -> Result<()> {
+        let Some(mut palette) = self.palette.take() else {
+            return Ok(());
+        };
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+
+        match key.code {
+            // Closing the palette must never quit the application.
+            KeyCode::Esc => return Ok(()),
+            KeyCode::Char('c') if control => return Ok(()),
+            KeyCode::Enter => {
+                self.palette = Some(palette);
+                return self.accept_palette();
+            }
+            KeyCode::Up => palette.move_by(-1),
+            KeyCode::Down => palette.move_by(1),
+            KeyCode::PageUp => palette.page(-1),
+            KeyCode::PageDown => palette.page(1),
+            KeyCode::Left => palette.query.left(),
+            KeyCode::Right => palette.query.right(),
+            KeyCode::Home => palette.query.home(),
+            KeyCode::End => palette.query.end(),
+            KeyCode::Backspace => {
+                // Deleting the `>` returns to the file picker, like VS Code.
+                if palette.query.is_empty() && palette.mode == PaletteMode::Commands {
+                    self.open_palette(PaletteMode::Files);
+                    return Ok(());
+                }
+                palette.query.backspace();
+                palette.refilter();
+            }
+            KeyCode::Delete => {
+                palette.query.delete();
+                palette.refilter();
+            }
+            KeyCode::Char('>')
+                if palette.mode == PaletteMode::Files && palette.query.is_empty() =>
+            {
+                self.open_palette(PaletteMode::Commands);
+                return Ok(());
+            }
+            KeyCode::Char(c)
+                if !control
+                    && !key.modifiers.contains(KeyModifiers::ALT)
+                    && (palette.mode != PaletteMode::Lines || c.is_ascii_digit()) =>
+            {
+                palette.query.insert(c);
+                palette.refilter();
+            }
+            _ => {}
+        }
+
+        self.palette = Some(palette);
+        Ok(())
+    }
+
+    fn accept_palette(&mut self) -> Result<()> {
+        let Some(palette) = self.palette.as_ref() else {
+            return Ok(());
+        };
+        let mode = palette.mode;
+
+        if mode == PaletteMode::Lines {
+            let query = palette.query.text();
+            self.palette = None;
+            match query.trim().parse::<usize>() {
+                Ok(number) if number > 0 => self.jump_to_line(number),
+                _ => self.set_error("Enter a line number".to_string()),
+            }
+            return Ok(());
+        }
+
+        let Some(entry) = palette.selected_entry().cloned() else {
+            return Ok(());
+        };
+        match entry {
+            Entry::Command(command) => {
+                if !self.command_available(command.id) {
+                    self.palette = None;
+                    return Ok(());
+                }
+                self.recent_commands.retain(|id| *id != command.id);
+                self.recent_commands.insert(0, command.id);
+                self.recent_commands.truncate(8);
+                self.palette = None;
+                self.run_command(command.id)?;
+            }
+            Entry::File(path) => {
+                self.palette = None;
+                self.open_file_tab(&path);
+                if self.active_file_tab().is_some() {
+                    self.focus = Focus::Diff;
+                }
+            }
+            Entry::Theme { kind, .. } => {
+                self.palette = None;
+                self.apply_theme(kind);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the palette should offer `id` in the current state.
+    fn command_available(&self, id: CommandId) -> bool {
+        let repository = self.repo.is_repository();
+        let editor = self.active_file_tab().is_some();
+        let git = self.activity == Activity::Git;
+        let diff = self.diff.is_some();
+        match id {
+            CommandId::Save | CommandId::SaveAll | CommandId::FindInFile | CommandId::GoToLine => {
+                editor
+            }
+            CommandId::CloseTab => !self.tabs.is_empty(),
+            CommandId::NextTab | CommandId::PreviousTab => self.tabs.len() > 1,
+            CommandId::ToggleWrap | CommandId::ToggleDiffLayout => git || diff,
+            CommandId::ToggleRepositories | CommandId::ToggleChanges | CommandId::ToggleGraph => {
+                git
+            }
+            CommandId::StageAll | CommandId::UnstageAll | CommandId::Commit | CommandId::Amend => {
+                repository
+            }
+            CommandId::DiscardFile => repository && self.current().is_some(),
+            CommandId::DiscardAll => repository && !self.changes.is_empty(),
+            CommandId::Fetch | CommandId::Pull | CommandId::Push | CommandId::CommandLog => {
+                repository
+            }
+            _ => true,
+        }
+    }
+
+    fn run_command(&mut self, id: CommandId) -> Result<()> {
+        match id {
+            CommandId::Help => self.overlay = Some(Overlay::Help),
+            CommandId::Theme => self.open_palette(PaletteMode::Themes),
+            CommandId::Settings => self.open_settings(),
+            CommandId::ReloadSettings => self.reload_config(),
+            CommandId::ToggleIcons => self.toggle_icons(),
+            CommandId::GoToFile => self.open_palette(PaletteMode::Files),
+            CommandId::GoToLine => self.open_palette(PaletteMode::Lines),
+            CommandId::Save => self.save_active_file(),
+            CommandId::SaveAll => {
+                self.save_dirty_files();
+            }
+            CommandId::CloseTab => {
+                if let Some(index) = self.active_tab {
+                    self.close_tab(index);
+                }
+            }
+            CommandId::NextTab => self.cycle_tab(1),
+            CommandId::PreviousTab => self.cycle_tab(-1),
+            CommandId::FindInFile => {
+                if self.active_file_tab().is_some() {
+                    self.set_activity(Activity::Files);
+                    self.focus = Focus::Diff;
+                    self.open_file_find();
+                }
+            }
+            CommandId::ReplaceInFiles => {
+                self.set_activity(Activity::Search);
+                if !self.search.show_replace {
+                    self.toggle_search_replace();
+                }
+            }
+            CommandId::Explorer => self.set_activity(Activity::Files),
+            CommandId::Search => self.set_activity(Activity::Search),
+            CommandId::SourceControl => self.set_activity(Activity::Git),
+            CommandId::ToggleWrap => self.toggle_wrap(),
+            CommandId::ToggleDiffLayout => self.toggle_diff_view(),
+            CommandId::ToggleRepositories => self.toggle_section(0),
+            CommandId::ToggleChanges => self.toggle_section(1),
+            CommandId::ToggleGraph => self.toggle_section(2),
+            CommandId::StageAll => self.stage_all_changes(),
+            CommandId::UnstageAll => self.unstage_all_changes(),
+            CommandId::DiscardFile => self.on_discard(),
+            CommandId::DiscardAll => self.on_discard_all(),
+            CommandId::Commit => {
+                self.set_activity(Activity::Git);
+                self.begin_commit(false);
+            }
+            CommandId::Amend => {
+                self.set_activity(Activity::Git);
+                self.begin_commit(true);
+            }
+            CommandId::Fetch => self.start_sync(SyncKind::Fetch),
+            CommandId::Pull => self.start_sync(SyncKind::Pull),
+            CommandId::Push => self.start_sync(SyncKind::Push),
+            CommandId::Refresh => self.refresh(),
+            CommandId::CommandLog => self.overlay = Some(Overlay::Log),
+            CommandId::Quit => self.request_quit(),
+        }
+        Ok(())
+    }
+
+    fn cycle_tab(&mut self, delta: isize) {
+        if self.tabs.is_empty() {
+            return;
+        }
+        let len = self.tabs.len() as isize;
+        let current = self.active_tab.unwrap_or(0) as isize;
+        let next = (current + delta).rem_euclid(len) as usize;
+        self.activate_tab(next);
+    }
+
+    /// Put the active file's caret on `number` and scroll it into view.
+    fn jump_to_line(&mut self, number: usize) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let width = if self.hits.file_text.width == 0 {
+            80
+        } else {
+            self.hits.file_text.width as usize
+        };
+        let Some(file) = self.tabs.get_mut(index).and_then(|tab| tab.file.as_mut()) else {
+            return;
+        };
+        let line = number.min(file.input.line_count().max(1));
+        file.input.goto_line(line - 1);
+        file.selection = None;
+        file.scroll_hold = false;
+        let caret = file.input.cursor();
+        let (lines, _) = file.input.layout_with_source(width);
+        let visual = lines
+            .iter()
+            .rposition(|line| line.index <= caret)
+            .unwrap_or(0);
+        file.offset = visual.saturating_sub(2);
+    }
+
+    /// Open the user configuration in the editor, creating it with the current
+    /// defaults when it does not exist yet. The path is outside the repository,
+    /// which `open_text_tab` handles because it joins absolute paths as-is.
+    fn open_settings(&mut self) {
+        let Some(path) = Config::path() else {
+            self.set_error("could not determine the config path".to_string());
+            return;
+        };
+        if !path.exists()
+            && let Err(err) = self.config.save()
+        {
+            self.set_error(format!("failed to write {}: {err:#}", path.display()));
+            return;
+        }
+        let path = path.to_string_lossy().into_owned();
+        self.focus = Focus::Diff;
+        self.open_file_tab(&path);
+    }
+
+    fn apply_theme(&mut self, kind: ThemeKind) {
+        self.config.theme = kind;
+        self.theme = Theme::for_kind(kind);
+        if let Err(err) = self.config.save() {
+            self.set_error(format!("failed to save config: {err:#}"));
+        }
+    }
+
+    fn toggle_icons(&mut self) {
+        self.config.icons = match self.config.icons {
+            IconStyle::Nerd => IconStyle::Unicode,
+            IconStyle::Unicode => IconStyle::Nerd,
+        };
+        let label = match self.config.icons {
+            IconStyle::Nerd => "nerd",
+            IconStyle::Unicode => "unicode",
+        };
+        if let Err(err) = self.config.save() {
+            self.set_error(format!("failed to save config: {err:#}"));
+        } else {
+            self.set_info(format!("Icons: {label}"));
+        }
+    }
+
+    fn reload_config(&mut self) {
+        self.config = Config::load();
+        self.theme = Theme::for_kind(self.config.theme);
+        self.repos_visible = self.config.show_repositories;
+        self.changes_visible = self.config.show_changes;
+        self.graph_visible = self.config.show_graph;
+        self.sidebar_width = self.config.sidebar_width;
+        self.diff_context = self.config.context_lines;
+        self.set_info("Settings reloaded".to_string());
     }
 
     fn toggle_section(&mut self, index: usize) {
@@ -5505,6 +5856,169 @@ mod tests {
         let file = app.active_file_tab().expect("file");
         assert_eq!(file.offset, 3);
         assert_eq!(file.selection_range(), Some(before));
+    }
+    // ---- command palette -------------------------------------------------
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.on_key(KeyEvent::new(code, KeyModifiers::NONE))
+            .expect("key");
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for ch in text.chars() {
+            press(app, KeyCode::Char(ch));
+        }
+    }
+
+    fn open_commands(app: &mut App) {
+        app.on_key(KeyEvent::new(
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ))
+        .expect("key");
+    }
+
+    #[test]
+    fn ctrl_p_opens_the_file_picker_and_enter_opens_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("alpha.txt"), "a\n").expect("file");
+        std::fs::write(dir.path().join("beta.txt"), "b\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL))
+            .expect("key");
+        let palette = app.palette.as_ref().expect("palette");
+        assert_eq!(palette.mode, PaletteMode::Files);
+        assert!(palette.hits.len() >= 2);
+
+        type_text(&mut app, "beta");
+        press(&mut app, KeyCode::Enter);
+
+        assert!(app.palette.is_none());
+        let path = app.active_file_tab().map(|file| file.path.clone());
+        assert_eq!(path.as_deref(), Some("beta.txt"));
+    }
+
+    #[test]
+    fn slash_commands_run_and_are_remembered() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        open_commands(&mut app);
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Commands)
+        );
+
+        type_text(&mut app, "/help");
+        assert_eq!(app.palette.as_ref().expect("palette").hits.len(), 1);
+        press(&mut app, KeyCode::Enter);
+
+        assert!(app.palette.is_none());
+        assert_eq!(app.overlay, Some(Overlay::Help));
+        assert_eq!(app.recent_commands.first(), Some(&CommandId::Help));
+
+        // The help overlay would swallow the shortcut, so dismiss it first.
+        press(&mut app, KeyCode::Esc);
+        open_commands(&mut app);
+        assert_eq!(
+            app.palette
+                .as_ref()
+                .and_then(|palette| palette.hits.first())
+                .and_then(|hit| app.palette.as_ref()?.entries.get(hit.index))
+                .map(Entry::label),
+            Some("Help: Show Key Bindings")
+        );
+    }
+
+    #[test]
+    fn typing_greater_than_switches_between_files_and_commands() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL))
+            .expect("key");
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Files)
+        );
+
+        press(&mut app, KeyCode::Char('>'));
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Commands)
+        );
+
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Files)
+        );
+    }
+
+    #[test]
+    fn the_theme_command_lists_the_available_themes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        open_commands(&mut app);
+        type_text(&mut app, "/theme");
+        press(&mut app, KeyCode::Enter);
+
+        let palette = app.palette.as_ref().expect("theme picker");
+        assert_eq!(palette.mode, PaletteMode::Themes);
+        assert_eq!(palette.hits.len(), crate::palette::THEMES.len());
+    }
+
+    #[test]
+    fn go_to_line_moves_the_caret() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("lines.txt"), "one\ntwo\nthree\nfour\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_file_tab("lines.txt");
+        assert!(app.active_file_tab().is_some());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL))
+            .expect("key");
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Lines)
+        );
+
+        type_text(&mut app, "3");
+        press(&mut app, KeyCode::Enter);
+
+        assert!(app.palette.is_none());
+        let (line, column) = app.active_file_tab().expect("file").input.cursor_position();
+        assert_eq!((line, column), (2, 0));
+    }
+
+    #[test]
+    fn the_palette_hides_commands_that_cannot_run() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let app = plain_app(dir.path());
+
+        assert!(app.command_available(CommandId::Help));
+        assert!(app.command_available(CommandId::GoToFile));
+        assert!(!app.command_available(CommandId::Save));
+        assert!(!app.command_available(CommandId::CloseTab));
+        assert!(!app.command_available(CommandId::Commit));
+        assert!(!app.command_available(CommandId::DiscardAll));
+    }
+
+    #[test]
+    fn escape_closes_the_palette_without_quitting() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = plain_app(dir.path());
+
+        open_commands(&mut app);
+        press(&mut app, KeyCode::Esc);
+
+        assert!(app.palette.is_none());
+        assert!(!app.should_quit);
     }
 }
 
