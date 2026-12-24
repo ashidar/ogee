@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthChar;
 
 use crate::app::App;
-use crate::ui::{pad_spans, right_align};
+use crate::ui::{pad_spans, right_align, vertical_divider};
 
 /// The field is a pill of fixed width so it does not jump while typing.
 const MIN_WIDTH: u16 = 30;
@@ -44,7 +44,12 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
         return;
     }
     let theme = app.theme.clone();
-    let background = if app.palette.is_some() {
+    let focused = app.palette.is_some();
+    // Hovering the idle field previews the focus cue, so the bar reads as a
+    // button before it is clicked.
+    let hovered = !focused && app.hover_command_bar;
+    let active = focused || hovered;
+    let background = if active {
         theme.input_bg_focus
     } else {
         theme.input_bg
@@ -54,7 +59,34 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
         field,
     );
 
+    // While the palette is open the field is the focused input, so it gets the
+    // same accent edge the search and commit fields show. The result list below
+    // shares the field's width, which closes the box at the bottom.
+    let field = if active {
+        for x in [field.x, field.x + field.width - 1] {
+            vertical_divider(
+                frame,
+                Rect {
+                    x,
+                    y: field.y,
+                    width: 1,
+                    height: 1,
+                },
+                theme.accent,
+                background,
+            );
+        }
+        Rect {
+            x: field.x + 1,
+            width: field.width - 2,
+            ..field
+        }
+    } else {
+        field
+    };
+
     let Some(palette) = app.palette.as_mut() else {
+        let hint = if hovered { theme.text } else { theme.dim };
         let mut spans = vec![
             Span::raw(" "),
             Span::styled(
@@ -64,14 +96,14 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw(" "),
-            Span::styled(IDLE, Style::default().fg(theme.dim)),
+            Span::styled(IDLE, Style::default().fg(hint)),
         ];
         if field.width > IDLE_RIGHT.chars().count() as u16 + IDLE.len() as u16 + 8 {
             right_align(
                 &mut spans,
                 field.width as usize,
                 format!("{IDLE_RIGHT} "),
-                Style::default().fg(theme.dim),
+                Style::default().fg(hint),
             );
         } else {
             pad_spans(&mut spans, field.width as usize, Style::default());
@@ -117,7 +149,9 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
             &mut spans,
             field.width as usize,
             format!("{label} "),
-            Style::default().fg(theme.dim),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
         );
     } else {
         pad_spans(&mut spans, field.width as usize, Style::default());
@@ -163,24 +197,42 @@ fn window(text: &[char], caret: usize, width: usize) -> (String, usize) {
 
 #[cfg(test)]
 mod tests {
+    use super::rect;
     use crate::app::App;
     use crate::config::Config;
     use crate::git::Repo;
     use crate::palette::{Mode, Palette};
+    use crate::ui::theme::Theme;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use ratatui::style::Modifier;
 
-    fn screen(palette: Option<Palette>, width: u16, height: u16) -> Vec<String> {
+    fn draw(palette: Option<Palette>, width: u16, height: u16) -> (Buffer, Theme) {
+        draw_with(palette, false, width, height)
+    }
+
+    fn draw_with(
+        palette: Option<Palette>,
+        hover_command_bar: bool,
+        width: u16,
+        height: u16,
+    ) -> (Buffer, Theme) {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
         let repo = Repo::plain(dir.path()).expect("repo");
         let mut app = App::new(repo, Config::default()).expect("app");
         app.palette = palette;
+        app.hover_command_bar = hover_command_bar;
         let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
         terminal
             .draw(|frame| crate::ui::draw(frame, &mut app))
             .expect("draw");
-        let buffer = terminal.backend().buffer();
+        (terminal.backend().buffer().clone(), app.theme)
+    }
+
+    fn rows(buffer: &Buffer, width: u16, height: u16) -> Vec<String> {
         (0..height)
             .map(|y| {
                 (0..width)
@@ -188,6 +240,11 @@ mod tests {
                     .collect::<String>()
             })
             .collect()
+    }
+
+    fn screen(palette: Option<Palette>, width: u16, height: u16) -> Vec<String> {
+        let (buffer, _) = draw(palette, width, height);
+        rows(&buffer, width, height)
     }
 
     #[test]
@@ -215,14 +272,74 @@ mod tests {
     }
 
     #[test]
+    fn the_open_field_gets_accent_rails_flush_with_the_list() {
+        let (buffer, theme) = draw(Some(Palette::files(vec![])), 90, 20);
+        let field = rect(Rect::new(0, 0, 90, 1));
+        let left = (field.x, field.y);
+        let right = (field.x + field.width - 1, field.y);
+        assert_eq!(buffer[left].symbol(), "│");
+        assert_eq!(buffer[right].symbol(), "│");
+        assert_eq!(buffer[left].fg, theme.accent);
+        assert_eq!(buffer[right].fg, theme.accent);
+        assert_eq!(buffer[left].bg, theme.input_bg_focus);
+        // The list below shares the field's width, so its corners meet the
+        // rails and the two read as one focused box.
+        assert_eq!(buffer[(left.0, 1)].symbol(), "┌");
+        assert_eq!(buffer[(right.0, 1)].symbol(), "┐");
+    }
+
+    #[test]
+    fn the_mode_name_is_accented_while_the_field_has_focus() {
+        let (buffer, theme) = draw(Some(Palette::lines()), 90, 20);
+        let text = rows(&buffer, 90, 20);
+        let column = text[0].find("Go to Line").expect("mode name");
+        let cell = &buffer[(column as u16, 0)];
+        assert_eq!(cell.fg, theme.accent);
+        assert!(cell.modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn the_idle_field_has_no_rails() {
+        let (buffer, _) = draw(None, 90, 20);
+        let field = rect(Rect::new(0, 0, 90, 1));
+        assert_eq!(buffer[(field.x, field.y)].symbol(), " ");
+        assert_eq!(buffer[(field.x + field.width - 1, field.y)].symbol(), " ");
+    }
+
+    #[test]
+    fn hovering_the_idle_field_previews_the_focus_cue() {
+        let (buffer, theme) = draw_with(None, true, 90, 20);
+        let field = rect(Rect::new(0, 0, 90, 1));
+        let left = (field.x, field.y);
+        let right = (field.x + field.width - 1, field.y);
+        assert_eq!(buffer[left].symbol(), "│");
+        assert_eq!(buffer[right].symbol(), "│");
+        assert_eq!(buffer[left].fg, theme.accent);
+        assert_eq!(buffer[left].bg, theme.input_bg_focus);
+
+        let text = rows(&buffer, 90, 20);
+        assert!(text[0].contains("Search or run a command"), "{:?}", text[0]);
+        assert!(text[0].contains("ctrl+shift+p"), "{:?}", text[0]);
+        let column = text[0].find("Search").expect("hint");
+        assert_eq!(buffer[(column as u16, 0)].fg, theme.text);
+    }
+
+    #[test]
     fn go_to_line_shows_no_list() {
-        let rows = screen(Some(Palette::lines()), 90, 20);
+        let (buffer, theme) = draw(Some(Palette::lines()), 90, 20);
+        let rows = rows(&buffer, 90, 20);
         assert!(rows[0].contains("Go to Line"), "{:?}", rows[0]);
         assert!(
             !rows.iter().any(|row| row.contains('┌')),
             "{:?}",
             &rows[..4]
         );
+        // No list means no bottom border to close the box, but the focused
+        // field still shows its rails.
+        let field = rect(Rect::new(0, 0, 90, 1));
+        assert_eq!(buffer[(field.x, field.y)].symbol(), "│");
+        assert_eq!(buffer[(field.x + field.width - 1, field.y)].symbol(), "│");
+        assert_eq!(buffer[(field.x, field.y)].fg, theme.accent);
         assert_eq!(Mode::Lines.placeholder(), "Line number");
     }
 }

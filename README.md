@@ -183,7 +183,10 @@ opening a folder starts in the file tree.
 
 The top row of the window holds an always-visible command field, centred like
 VS Code's command centre: it shows the query while a list is open and the
-shortcuts otherwise, and clicking it opens the command list.
+shortcuts otherwise, and clicking it opens the command list. While a list is
+open the field marks itself as focused with accent rails down its sides and the
+mode name in the accent colour; hovering the idle field previews the same
+treatment, so it reads as a button before it is clicked.
 
 | Key | Action |
 | --- | --- |

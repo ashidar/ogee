@@ -586,6 +586,8 @@ pub struct App {
     pub hover_title: Option<TitleAction>,
     pub hover_commit: Option<CommitAction>,
     pub hover_commit_input: bool,
+    /// Whether the pointer rests on the always-visible command field.
+    pub hover_command_bar: bool,
     pub commit_options_open: bool,
     pub commit_options_cursor: usize,
     pub hover_commit_option: Option<usize>,
@@ -710,6 +712,7 @@ impl App {
             hover_title: None,
             hover_commit: None,
             hover_commit_input: false,
+            hover_command_bar: false,
             commit_options_open: false,
             commit_options_cursor: 0,
             hover_commit_option: None,
@@ -4391,6 +4394,7 @@ impl App {
             .find(|(rect, _, _)| rect.contains(position))
             .map(|(_, index, action)| (*index, *action));
         self.hover_commit_input = self.hits.commit_input.contains(position);
+        self.hover_command_bar = self.hits.command_bar.contains(position);
         self.hover_commit = if self.hits.commit_button.contains(position) {
             Some(CommitAction::Commit)
         } else if self.hits.commit_chevron.contains(position) {
@@ -5360,6 +5364,19 @@ mod tests {
                 .map(|entry| entry.path.as_str()),
             Some("src/entry.rs")
         );
+    }
+
+    #[test]
+    fn moving_over_the_command_bar_records_the_hover() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = plain_app(dir.path());
+        app.hits.command_bar = Rect::new(20, 0, 40, 1);
+
+        app.on_mouse(mouse(MouseEventKind::Moved, 30, 0));
+        assert!(app.hover_command_bar);
+
+        app.on_mouse(mouse(MouseEventKind::Moved, 5, 5));
+        assert!(!app.hover_command_bar);
     }
 
     #[test]

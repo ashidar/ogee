@@ -7,6 +7,13 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+### Changed
+
+- The command field shows accent rails down its sides and an accent mode name
+  while the palette is open, so the focused input stands out from the idle hint.
+  Hovering the idle field previews the same treatment, so it reads as a button
+  before it is clicked.
+
 ## [2.3.1] - 2026-12-24
 
 ### Changed
