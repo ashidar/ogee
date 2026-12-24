@@ -9,9 +9,9 @@ A terminal workspace for browsing, editing and committing.
 ogee opens your working tree as a file manager, lets you edit files in place,
 and keeps a VS Code-style Source Control view beside them — without leaving the
 keyboard. The command is `og`, and the command field in the top row runs
-everything else: `ctrl+shift+p` lists the commands with their keys, `ctrl+p`
-finds a file by name, and `ctrl+g` jumps to a line. (Before 2.0 the project was
-called `ongit`; the command has always been `og`.)
+everything else: `ctrl+p`, `ctrl+shift+p` and `F1` open the file picker, typing
+`>` switches to the command list with their keys, and `ctrl+g` jumps to a line.
+(Before 2.0 the project was called `ongit`; the command has always been `og`.)
 
 - **Command palette** — a command field in the top row: fuzzy file search, every
   action with its shortcut, a line jump, and colour themes with live preview.
@@ -183,15 +183,19 @@ opening a folder starts in the file tree.
 
 The top row of the window holds an always-visible command field, centred like
 VS Code's command centre: it shows the query while a list is open and the
-shortcuts otherwise, and clicking it opens the command list. While a list is
-open the field marks itself as focused with accent rails down its sides and the
-mode name in the accent colour; hovering the idle field previews the same
-treatment, so it reads as a button before it is clicked.
+shortcuts otherwise, and clicking it opens the file picker. Typing `>` at the
+start of an empty query switches to the command list, and the empty file list
+also leads with a `> Type a command` suggestion that switches when chosen.
+While a list is open the
+field marks itself as focused with accent rails down its sides and the mode
+name in the accent colour; hovering the idle field previews the same treatment,
+so it reads as a button before it is clicked. Each mode has its own prompt
+glyph: the search icon for files, `>` only for commands, `◐` for themes and `↦`
+for go to line.
 
 | Key | Action |
 | --- | --- |
-| `ctrl+p` | go to file: fuzzy search over the working tree |
-| `ctrl+shift+p`, `F1` | command palette; type `>` to switch to commands from the file list |
+| `ctrl+p`, `ctrl+shift+p`, `F1` | go to file: fuzzy search over the working tree; type `>` to switch to the command list |
 | `ctrl+g` | go to line in the active file |
 | `↑` / `↓`, `PgUp` / `PgDn` | move through the results |
 | `enter` | open the file / run the command |

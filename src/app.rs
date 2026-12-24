@@ -2672,7 +2672,7 @@ impl App {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         if control && shift && !alt && matches!(key.code, KeyCode::Char('p' | 'P')) {
-            self.open_palette(PaletteMode::Commands);
+            self.open_palette(PaletteMode::Files);
             return Ok(());
         }
         if control && !shift && !alt && key.code == KeyCode::Char('p') {
@@ -2680,7 +2680,7 @@ impl App {
             return Ok(());
         }
         if key.code == KeyCode::F(1) && !control && !alt {
-            self.open_palette(PaletteMode::Commands);
+            self.open_palette(PaletteMode::Files);
             return Ok(());
         }
         if control && !shift && !alt && key.code == KeyCode::Char('g') {
@@ -4059,6 +4059,9 @@ impl App {
             return Ok(());
         };
         match entry {
+            Entry::OpenCommands => {
+                self.open_palette(PaletteMode::Commands);
+            }
             Entry::Command(command) => {
                 if !self.command_available(command.id) {
                     self.palette = None;
@@ -4484,9 +4487,10 @@ impl App {
         let position = Position::new(column, row);
         self.update_hover(column, row);
 
-        // The command bar is a button for the command list.
+        // The command bar opens the file picker; typing `>` switches to the
+        // command list.
         if self.hits.command_bar.contains(position) {
-            self.open_palette(PaletteMode::Commands);
+            self.open_palette(PaletteMode::Files);
             return;
         }
 
@@ -5951,6 +5955,7 @@ mod tests {
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
         ))
         .expect("key");
+        press(app, KeyCode::Char('>'));
     }
 
     #[test]
@@ -5972,6 +5977,35 @@ mod tests {
         assert!(app.palette.is_none());
         let path = app.active_file_tab().map(|file| file.path.clone());
         assert_eq!(path.as_deref(), Some("beta.txt"));
+    }
+
+    #[test]
+    fn every_palette_entry_point_starts_on_file_search() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+
+        for key in [
+            KeyEvent::new(
+                KeyCode::Char('p'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE),
+        ] {
+            let mut app = plain_app(dir.path());
+            app.on_key(key).expect("key");
+            assert_eq!(
+                app.palette.as_ref().map(|palette| palette.mode),
+                Some(PaletteMode::Files)
+            );
+        }
+
+        let mut app = plain_app(dir.path());
+        app.hits.command_bar = Rect::new(20, 0, 40, 1);
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 30, 0));
+        assert_eq!(
+            app.palette.as_ref().map(|palette| palette.mode),
+            Some(PaletteMode::Files)
+        );
     }
 
     #[test]
@@ -6054,6 +6088,27 @@ mod tests {
             app.palette.as_ref().map(|palette| palette.mode),
             Some(PaletteMode::Files)
         );
+    }
+
+    #[test]
+    fn selecting_the_command_suggestion_switches_to_commands() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL))
+            .expect("key");
+        let palette = app.palette.as_ref().expect("palette");
+        assert_eq!(palette.mode, PaletteMode::Files);
+        assert_eq!(
+            palette.selected_entry().map(Entry::label),
+            Some("> Type a command")
+        );
+
+        press(&mut app, KeyCode::Enter);
+        let palette = app.palette.as_ref().expect("palette");
+        assert_eq!(palette.mode, PaletteMode::Commands);
+        assert!(palette.query.is_empty());
     }
 
     #[test]

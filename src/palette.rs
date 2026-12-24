@@ -2,7 +2,7 @@
 //! "go to line" prompt all share one input and one result list.
 
 use crate::command::{COMMANDS, Command, CommandId};
-use crate::config::ThemeKind;
+use crate::config::{IconStyle, ThemeKind};
 use crate::fuzzy;
 use crate::input::Input;
 
@@ -26,10 +26,16 @@ impl Mode {
         }
     }
 
-    /// Prefix drawn before the query. The right-hand label says which list is
-    /// open, so every mode shares the command centre's `>`.
-    pub fn prompt(self) -> &'static str {
-        ">"
+    /// Prefix drawn before the query. Only the command list uses `>`, which is
+    /// also the key that opens it from the file list, so the prefix always
+    /// matches the mode being typed into.
+    pub fn prompt(self, icons: IconStyle) -> &'static str {
+        match self {
+            Mode::Files => crate::ui::activity::search_icon(icons),
+            Mode::Commands => ">",
+            Mode::Themes => "◐",
+            Mode::Lines => "↦",
+        }
     }
 
     /// Short name shown at the right of the command bar.
@@ -55,8 +61,8 @@ impl Mode {
     /// Hint drawn at the bottom of the list.
     pub fn hint(self) -> &'static str {
         match self {
-            Mode::Files => "enter open · esc cancel",
-            Mode::Commands => "enter run · > commands · esc cancel",
+            Mode::Files => "enter open · > commands · esc cancel",
+            Mode::Commands => "enter run · esc cancel",
             Mode::Themes => "↑↓ preview · enter apply · esc cancel",
             Mode::Lines => "enter go · esc cancel",
         }
@@ -67,6 +73,9 @@ impl Mode {
 #[derive(Debug, Clone)]
 pub enum Entry {
     Command(&'static Command),
+    /// The top suggestion in the empty file picker: Enter switches to the
+    /// command list, like typing `>`.
+    OpenCommands,
     Theme {
         kind: ThemeKind,
         label: &'static str,
@@ -81,6 +90,7 @@ impl Entry {
     pub fn label(&self) -> &str {
         match self {
             Entry::Command(command) => command.title,
+            Entry::OpenCommands => "> Type a command",
             Entry::Theme { label, .. } => label,
             Entry::File(path) => path,
         }
@@ -98,7 +108,7 @@ impl Entry {
                 }
             }
             Entry::Theme { current: true, .. } => "current",
-            Entry::Theme { .. } | Entry::File(_) => "",
+            Entry::OpenCommands | Entry::Theme { .. } | Entry::File(_) => "",
         }
     }
 }
@@ -160,9 +170,12 @@ impl Palette {
         Self::new(Mode::Commands, entries)
     }
 
-    /// Every working-tree file, matched by path.
+    /// Every working-tree file, matched by path. While the query is empty the
+    /// command suggestion sits on top.
     pub fn files(paths: Vec<String>) -> Self {
-        Self::new(Mode::Files, paths.into_iter().map(Entry::File).collect())
+        let mut entries = vec![Entry::OpenCommands];
+        entries.extend(paths.into_iter().map(Entry::File));
+        Self::new(Mode::Files, entries)
     }
 
     /// The colour themes the picker offers, with the cursor on `current`.
@@ -219,6 +232,7 @@ impl Palette {
                             .map(|(score, _)| (score, Vec::new()))
                     })
                 }
+                (Entry::OpenCommands, _) => query.is_empty().then_some((i64::MAX, Vec::new())),
                 (Entry::Theme { label, .. }, _) => fuzzy::matches(&query, label),
                 (Entry::File(path), _) => fuzzy::matches(&query, path),
             };
@@ -292,6 +306,21 @@ mod tests {
     }
 
     #[test]
+    fn each_mode_has_its_own_prompt() {
+        assert_eq!(
+            Mode::Files.prompt(IconStyle::Nerd),
+            crate::ui::activity::search_icon(IconStyle::Nerd)
+        );
+        assert_eq!(
+            Mode::Files.prompt(IconStyle::Unicode),
+            crate::ui::activity::search_icon(IconStyle::Unicode)
+        );
+        assert_eq!(Mode::Commands.prompt(IconStyle::Nerd), ">");
+        assert_eq!(Mode::Themes.prompt(IconStyle::Nerd), "◐");
+        assert_eq!(Mode::Lines.prompt(IconStyle::Nerd), "↦");
+    }
+
+    #[test]
     fn empty_query_lists_recent_commands_first() {
         let available = all_available();
         let recent = [CommandId::Theme, CommandId::Help];
@@ -350,6 +379,25 @@ mod tests {
         palette.refilter();
         assert!(palette.hits.is_empty());
         assert!(palette.selected_entry().is_none());
+    }
+
+    #[test]
+    fn the_empty_file_list_offers_commands_first() {
+        let mut palette = Palette::files(vec!["src/app.rs".to_string()]);
+        assert_eq!(
+            palette.selected_entry().map(Entry::label),
+            Some("> Type a command")
+        );
+        assert_eq!(titles(&palette)[1], "src/app.rs");
+
+        // Once a query is typed the suggestion drops out and the first file
+        // takes the cursor.
+        palette.query.set("app");
+        palette.refilter();
+        assert_eq!(
+            palette.selected_entry().map(Entry::label),
+            Some("src/app.rs")
+        );
     }
 
     #[test]

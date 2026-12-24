@@ -1,7 +1,7 @@
 //! The always-visible command input, centred at the top of the window.
 //!
 //! It carries the palette's query while a list is open and a hint otherwise,
-//! so the shortcuts stay discoverable. Clicking it opens the command list.
+//! so the shortcuts stay discoverable. Clicking it opens the file picker.
 
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -17,8 +17,8 @@ use crate::ui::{pad_spans, right_align, vertical_divider};
 const MIN_WIDTH: u16 = 30;
 const MAX_WIDTH: u16 = 64;
 
-const IDLE: &str = "Search or run a command";
-const IDLE_RIGHT: &str = "ctrl+shift+p";
+const IDLE: &str = "Search files or run a command";
+const IDLE_RIGHT: &str = "ctrl+p";
 
 /// Width of the field for a window of `area_width` columns.
 pub fn width(area_width: u16) -> u16 {
@@ -44,6 +44,7 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
         return;
     }
     let theme = app.theme.clone();
+    let icons = app.config.icons;
     let focused = app.palette.is_some();
     // Hovering the idle field previews the focus cue, so the bar reads as a
     // button before it is clicked.
@@ -90,7 +91,7 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
         let mut spans = vec![
             Span::raw(" "),
             Span::styled(
-                ">",
+                crate::ui::activity::search_icon(icons),
                 Style::default()
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
@@ -120,7 +121,7 @@ pub fn render(frame: &mut Frame, top: Rect, app: &mut App) {
     } else {
         0
     };
-    let prompt = palette.mode.prompt();
+    let prompt = palette.mode.prompt(icons);
     let prompt_width = UnicodeWidthChar::width(prompt.chars().next().unwrap_or(' ')).unwrap_or(1);
     let available = (field.width as usize).saturating_sub(2 + prompt_width + reserved);
 
@@ -251,12 +252,41 @@ mod tests {
     fn the_field_is_centred_and_always_visible() {
         let rows = screen(None, 90, 20);
         let top = &rows[0];
-        assert!(top.contains("Search or run a command"), "{top:?}");
-        assert!(top.contains("ctrl+shift+p"), "{top:?}");
+        assert!(top.contains("Search files or run a command"), "{top:?}");
+        assert!(top.contains("ctrl+p"), "{top:?}");
         let left = top.find("Search").expect("hint");
         let right = top.len() - top.trim_end().len();
         assert!(left > 10, "the field starts too far left: {top:?}");
         assert!(right > 2, "the field runs to the right edge: {top:?}");
+    }
+
+    #[test]
+    fn each_mode_draws_its_own_prompt_icon() {
+        use crate::config::{IconStyle, ThemeKind};
+        use crate::ui::activity::search_icon;
+
+        let field = rect(Rect::new(0, 0, 90, 1));
+
+        let (idle, _) = draw(None, 90, 20);
+        assert_eq!(
+            idle[(field.x + 1, field.y)].symbol(),
+            search_icon(IconStyle::Nerd)
+        );
+
+        let (files, _) = draw(Some(Palette::files(vec![])), 90, 20);
+        assert_eq!(
+            files[(field.x + 2, field.y)].symbol(),
+            search_icon(IconStyle::Nerd)
+        );
+
+        let (commands, _) = draw(Some(Palette::commands(&[], &[])), 90, 20);
+        assert_eq!(commands[(field.x + 2, field.y)].symbol(), ">");
+
+        let (themes, _) = draw(Some(Palette::themes(ThemeKind::AYU)), 90, 20);
+        assert_eq!(themes[(field.x + 2, field.y)].symbol(), "◐");
+
+        let (lines, _) = draw(Some(Palette::lines()), 90, 20);
+        assert_eq!(lines[(field.x + 2, field.y)].symbol(), "↦");
     }
 
     #[test]
@@ -269,6 +299,13 @@ mod tests {
         assert!(rows[0].contains("Files"), "{:?}", rows[0]);
         assert!(rows[1].contains("Go to File"), "{:?}", rows[1]);
         assert!(rows[2].contains("src/app.rs"), "{:?}", rows[2]);
+    }
+
+    #[test]
+    fn the_empty_file_list_shows_the_command_suggestion_first() {
+        let rows = screen(Some(Palette::files(vec!["src/app.rs".to_string()])), 90, 20);
+        assert!(rows[2].contains("> Type a command"), "{:?}", rows[2]);
+        assert!(rows[3].contains("src/app.rs"), "{:?}", rows[3]);
     }
 
     #[test]
@@ -318,8 +355,12 @@ mod tests {
         assert_eq!(buffer[left].bg, theme.input_bg_focus);
 
         let text = rows(&buffer, 90, 20);
-        assert!(text[0].contains("Search or run a command"), "{:?}", text[0]);
-        assert!(text[0].contains("ctrl+shift+p"), "{:?}", text[0]);
+        assert!(
+            text[0].contains("Search files or run a command"),
+            "{:?}",
+            text[0]
+        );
+        assert!(text[0].contains("ctrl+p"), "{:?}", text[0]);
         let column = text[0].find("Search").expect("hint");
         assert_eq!(buffer[(column as u16, 0)].fg, theme.text);
     }

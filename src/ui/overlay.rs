@@ -32,8 +32,7 @@ og — keys
   alt+enter          newline in the commit message
   up / down          move between message lines while editing
   ctrl+shift+e/f/g   Explorer / Search / Source Control
-  ctrl+p             go to file
-  ctrl+shift+p, F1   command palette (type > for commands)
+  ctrl+p, ctrl+shift+p, F1   file search (> commands)
   ctrl+g             go to line
   f / p / P          fetch / pull / push
   r                  refresh status

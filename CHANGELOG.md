@@ -14,6 +14,12 @@ user-facing changes in the Git history.
 
 ### Changed
 
+- The palette now opens on file search from every entry point (clicking the
+  field, `ctrl+p`, `ctrl+shift+p` and `F1`), and typing `>` switches to the
+  command list. The empty file list leads with a `> Type a command` suggestion
+  that switches to commands when chosen. The prompt shows the search icon for
+  files and reserves `>` for commands, with `◐` for themes and `↦` for go to
+  line.
 - Ayu is now the default theme. The hand-written Ogee and Ogee Paper themes are
   available as alternatives, `dark` remains the VS Code-style palette, and
   `theme = "og"` is accepted as an alias for `ogee`. Configurations that already
