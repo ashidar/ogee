@@ -9,6 +9,15 @@ user-facing changes in the Git history.
 
 ### Added
 
+- An integrated **Terminal** activity on the left bar. It runs `$SHELL` in the
+  repository root, keeps the shell alive while switching activities, supports
+  scrollback, resizing, bracketed paste and ANSI colours, and toggles with
+  `` Ctrl+` `` or `F12`. `Ctrl+Shift+E/F/G` leave it for the other activities,
+  and `Ctrl+Q` (or `Ctrl+Shift+Q`) quits from inside it. The terminal lives in the main pane
+  beside a status sidebar, with a header strip and one-cell outer frame that
+  keep the same gray colour as the editor tab bar and sidebar.
+- The command palette gains `View: Terminal` (`/terminal`), and the activity
+  bar has a fourth Terminal icon.
 - Two hand-written themes: **Ogee**, the ink-and-cream palette from the icon
   with a verdigris accent, and **Ogee Paper**, its light counterpart.
 

@@ -18,4 +18,5 @@ pub mod input;
 pub mod palette;
 pub mod search;
 pub mod syntax;
+pub mod terminal;
 pub mod ui;

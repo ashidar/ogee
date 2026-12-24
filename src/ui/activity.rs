@@ -14,10 +14,12 @@ use crate::ui::theme::Theme;
 pub const ICON_FILES_NERD: &str = "\u{f0c5}";
 pub const ICON_SEARCH_NERD: &str = "\u{f002}";
 pub const ICON_GIT_NERD: &str = "\u{f126}";
+pub const ICON_TERMINAL_NERD: &str = "\u{f489}";
 /// Fallbacks for terminals without a patched font.
 pub const ICON_FILES_UNICODE: &str = "▤";
 pub const ICON_SEARCH_UNICODE: &str = "⌕";
 pub const ICON_GIT_UNICODE: &str = "⑂";
+pub const ICON_TERMINAL_UNICODE: &str = "❯";
 
 pub fn files_icon(style: IconStyle) -> &'static str {
     match style {
@@ -40,11 +42,19 @@ pub fn branch_icon(style: IconStyle) -> &'static str {
     }
 }
 
-pub fn icon_set(style: IconStyle) -> [(Activity, &'static str); 3] {
+pub fn terminal_icon(style: IconStyle) -> &'static str {
+    match style {
+        IconStyle::Nerd => ICON_TERMINAL_NERD,
+        IconStyle::Unicode => ICON_TERMINAL_UNICODE,
+    }
+}
+
+pub fn icon_set(style: IconStyle) -> [(Activity, &'static str); 4] {
     [
         (Activity::Files, files_icon(style)),
         (Activity::Git, branch_icon(style)),
         (Activity::Search, search_icon(style)),
+        (Activity::Terminal, terminal_icon(style)),
     ]
 }
 
@@ -202,6 +212,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             Activity::Files => app.hits.activity_files = rect,
             Activity::Search => app.hits.activity_search = rect,
             Activity::Git => app.hits.activity_git = rect,
+            Activity::Terminal => app.hits.activity_terminal = rect,
         }
         y += height;
     }
@@ -216,11 +227,17 @@ mod tests {
         let icons = icon_set(IconStyle::Nerd);
         assert_eq!(
             icons.map(|(activity, _)| activity),
-            [Activity::Files, Activity::Git, Activity::Search]
+            [
+                Activity::Files,
+                Activity::Git,
+                Activity::Search,
+                Activity::Terminal
+            ]
         );
         assert_eq!(icons[0].1, "\u{f0c5}");
         assert_eq!(icons[1].1, "\u{f126}");
         assert_eq!(icons[2].1, "\u{f002}");
+        assert_eq!(icons[3].1, "\u{f489}");
     }
 
     #[test]

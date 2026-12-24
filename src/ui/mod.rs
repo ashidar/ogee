@@ -19,6 +19,7 @@ pub mod repositories;
 pub mod search;
 pub mod side_by_side;
 pub mod tabs;
+pub mod terminal;
 pub mod theme;
 pub mod toast;
 
@@ -204,6 +205,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         app.list_view_height = 0;
         app.graph_view_height = 0;
         search::render(frame, sidebar, app);
+    } else if app.activity == Activity::Terminal {
+        app.list_view_height = 0;
+        app.graph_view_height = 0;
+        terminal::render_sidebar(frame, sidebar, app);
     } else {
         app.list_view_height = 0;
         app.graph_view_height = 0;
@@ -215,13 +220,28 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Min(1),    // editor
     ])
     .split(main);
-    tabs::render(frame, main_rows[0], app);
-    if app.active_file_tab().is_some() {
-        file_view::render(frame, main_rows[1], app);
-    } else if app.active_image_tab().is_some() {
-        image_view::render(frame, main_rows[1], app);
+    if app.activity == Activity::Terminal {
+        terminal::render_header(frame, main_rows[0], app);
+        frame.render_widget(
+            Block::default().style(Style::default().bg(theme.sidebar_bg)),
+            main_rows[1],
+        );
+        let inner = Rect {
+            x: main_rows[1].x + 1,
+            y: main_rows[1].y + 1,
+            width: main_rows[1].width.saturating_sub(2),
+            height: main_rows[1].height.saturating_sub(2),
+        };
+        terminal::render(frame, inner, app);
     } else {
-        diff::render(frame, main_rows[1], app);
+        tabs::render(frame, main_rows[0], app);
+        if app.active_file_tab().is_some() {
+            file_view::render(frame, main_rows[1], app);
+        } else if app.active_image_tab().is_some() {
+            image_view::render(frame, main_rows[1], app);
+        } else {
+            diff::render(frame, main_rows[1], app);
+        }
     }
     if app.activity == Activity::Git {
         menu::render(frame, sidebar, app);

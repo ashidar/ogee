@@ -12,9 +12,10 @@ use anyhow::Result;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
-    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
-    MouseEventKind,
+    self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use ratatui::crossterm::execute;
 use ratatui::layout::{Position, Rect};
 
 use crate::command::CommandId;
@@ -31,6 +32,7 @@ use crate::image_preview::{ImagePreview, is_image_path};
 use crate::input::Input;
 use crate::palette::{Entry, Mode as PaletteMode, Palette};
 use crate::search::{self, Search, SearchField, SearchRow};
+use crate::terminal::{self, TerminalSession};
 use crate::ui;
 use crate::ui::side_by_side::{MAX_SPLIT, MIN_SPLIT};
 use crate::ui::theme::Theme;
@@ -151,6 +153,7 @@ pub enum Activity {
     Files,
     Search,
     Git,
+    Terminal,
 }
 
 /// Clickable buttons in the Search sidebar.
@@ -435,6 +438,8 @@ pub struct HitAreas {
     pub activity_files: Rect,
     pub activity_search: Rect,
     pub activity_git: Rect,
+    pub activity_terminal: Rect,
+    pub terminal: Rect,
     pub explorer_rows: Vec<(Rect, usize)>,
     pub search_query: Rect,
     pub search_replace: Rect,
@@ -490,6 +495,11 @@ pub struct App {
     pub activity: Activity,
     pub explorer: Explorer,
     pub search: Search,
+    pub terminal: Option<TerminalSession>,
+    pub terminal_error: Option<String>,
+    pub terminal_return: Activity,
+    terminal_cols: u16,
+    terminal_rows: u16,
     pub search_pending: bool,
     pub search_menu_open: bool,
     pub search_menu_cursor: usize,
@@ -634,6 +644,11 @@ impl App {
             activity: Activity::Files,
             explorer,
             search: Search::default(),
+            terminal: None,
+            terminal_error: None,
+            terminal_return: Activity::Files,
+            terminal_cols: 80,
+            terminal_rows: 24,
             search_pending: false,
             search_menu_open: false,
             search_menu_cursor: 0,
@@ -1713,6 +1728,9 @@ impl App {
     }
 
     fn set_activity(&mut self, activity: Activity) {
+        if activity == Activity::Terminal && self.activity != Activity::Terminal {
+            self.terminal_return = self.activity;
+        }
         self.activity = activity;
         self.focus = Focus::Changes;
         self.file_find.open = false;
@@ -1744,6 +1762,49 @@ impl App {
             && self.active_image_tab().is_none()
         {
             self.preview_current_change();
+        }
+        if activity == Activity::Terminal {
+            self.ensure_terminal();
+        }
+    }
+
+    fn ensure_terminal(&mut self) {
+        if self.terminal.is_some() {
+            return;
+        }
+        match TerminalSession::spawn(self.repo.root(), self.terminal_cols, self.terminal_rows) {
+            Ok(session) => {
+                self.terminal = Some(session);
+                self.terminal_error = None;
+            }
+            Err(err) => {
+                let message = format!("failed to start terminal: {err:#}");
+                self.terminal_error = Some(message.clone());
+                self.set_error(message);
+            }
+        }
+    }
+
+    fn restart_terminal(&mut self) {
+        self.terminal = None;
+        self.terminal_error = None;
+        self.ensure_terminal();
+    }
+
+    pub fn resize_terminal(&mut self, cols: u16, rows: u16) {
+        self.terminal_cols = cols.max(1);
+        self.terminal_rows = rows.max(1);
+        if let Some(session) = self.terminal.as_mut() {
+            session.resize(self.terminal_cols, self.terminal_rows);
+        }
+    }
+
+    fn toggle_terminal(&mut self) {
+        if self.activity == Activity::Terminal {
+            let target = self.terminal_return;
+            self.set_activity(target);
+        } else {
+            self.set_activity(Activity::Terminal);
         }
     }
 
@@ -2646,6 +2707,10 @@ impl App {
             return Ok(());
         }
 
+        if self.confirm.is_none() && self.overlay.is_none() && self.activity == Activity::Terminal {
+            return self.handle_terminal_key(key);
+        }
+
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             if self.confirm.is_none() && self.copy_selection() {
                 return Ok(());
@@ -2671,6 +2736,13 @@ impl App {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if (control && !alt && matches!(key.code, KeyCode::Char('`' | '~' | ' ')))
+            || (key.code == KeyCode::Null && !alt)
+            || (key.code == KeyCode::F(12) && !control && !alt)
+        {
+            self.toggle_terminal();
+            return Ok(());
+        }
         if control && shift && !alt && matches!(key.code, KeyCode::Char('p' | 'P')) {
             self.open_palette(PaletteMode::Files);
             return Ok(());
@@ -2997,6 +3069,124 @@ impl App {
         Ok(())
     }
 
+    fn handle_terminal_key(&mut self, key: KeyEvent) -> Result<()> {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+
+        // Keys the host keeps even while the terminal has focus. Everything
+        // else belongs to the child, including Ctrl+C, Ctrl+P, q and Esc.
+        // Terminals without extended keyboard reporting send NUL for Ctrl+`,
+        // which crossterm reports as Ctrl+Space.
+        if (control && !alt && matches!(key.code, KeyCode::Char('`' | '~' | ' ')))
+            || (key.code == KeyCode::Null && !alt)
+            || (key.code == KeyCode::F(12) && !control && !alt)
+        {
+            self.toggle_terminal();
+            return Ok(());
+        }
+        if key.code == KeyCode::F(1) && !control && !alt {
+            self.open_palette(PaletteMode::Files);
+            return Ok(());
+        }
+        if control && !shift && !alt && key.code == KeyCode::Char('q') {
+            self.request_quit();
+            return Ok(());
+        }
+        if control && shift && !alt {
+            match key.code {
+                KeyCode::Char('P' | 'p') => {
+                    self.open_palette(PaletteMode::Files);
+                    return Ok(());
+                }
+                KeyCode::Char('E' | 'e') => {
+                    self.set_activity(Activity::Files);
+                    return Ok(());
+                }
+                KeyCode::Char('F' | 'f') => {
+                    self.set_activity(Activity::Search);
+                    return Ok(());
+                }
+                KeyCode::Char('G' | 'g') => {
+                    self.set_activity(Activity::Git);
+                    return Ok(());
+                }
+                KeyCode::Char('Q' | 'q') => {
+                    self.request_quit();
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+
+        if self.terminal.is_none() {
+            if key.code == KeyCode::Enter {
+                self.ensure_terminal();
+            }
+            return Ok(());
+        }
+        if self
+            .terminal
+            .as_ref()
+            .is_some_and(|session| session.exited().is_some())
+        {
+            if key.code == KeyCode::Enter {
+                self.restart_terminal();
+            }
+            return Ok(());
+        }
+
+        let result = {
+            let Some(session) = self.terminal.as_mut() else {
+                return Ok(());
+            };
+            let bytes = terminal::encode_key(&key, session.screen().application_cursor());
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            let result = session.write(&bytes);
+            if result.is_ok() {
+                session.follow();
+            }
+            result
+        };
+        if let Err(err) = result {
+            self.set_error(format!("terminal write failed: {err}"));
+        }
+        Ok(())
+    }
+
+    pub fn on_paste(&mut self, text: String) {
+        if self.activity != Activity::Terminal
+            || self.confirm.is_some()
+            || self.overlay.is_some()
+            || self.palette.is_some()
+        {
+            return;
+        }
+        if self
+            .terminal
+            .as_ref()
+            .is_some_and(|session| session.exited().is_some())
+        {
+            return;
+        }
+        let result = {
+            let Some(session) = self.terminal.as_mut() else {
+                return;
+            };
+            let bytes = terminal::encode_paste(&text, session.screen().bracketed_paste());
+            let result = session.write(&bytes);
+            if result.is_ok() {
+                session.follow();
+            }
+            result
+        };
+        if let Err(err) = result {
+            self.set_error(format!("terminal paste failed: {err}"));
+        }
+    }
+
     fn handle_edit_key(&mut self, key: KeyEvent) {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -3141,6 +3331,7 @@ impl App {
                 Activity::Files => self.open_explorer_entry(),
                 Activity::Search => self.activate_search_row(),
                 Activity::Git => self.toggle_stage(),
+                Activity::Terminal => {}
             },
             Focus::Diff => self.apply_diff_action(),
             Focus::Graph => {}
@@ -3608,6 +3799,7 @@ impl App {
                         return;
                     }
                     Activity::Git => {}
+                    Activity::Terminal => return,
                 }
                 if self.items.is_empty() {
                     return;
@@ -3674,6 +3866,7 @@ impl App {
                         return;
                     }
                     Activity::Git => {}
+                    Activity::Terminal => return,
                 }
                 if self.items.is_empty() {
                     return;
@@ -3713,6 +3906,7 @@ impl App {
                     self.move_cursor(direction * step.max(1));
                 }
                 Activity::Git => self.move_cursor(direction * 10),
+                Activity::Terminal => {}
             },
         }
     }
@@ -4152,6 +4346,7 @@ impl App {
             CommandId::Explorer => self.set_activity(Activity::Files),
             CommandId::Search => self.set_activity(Activity::Search),
             CommandId::SourceControl => self.set_activity(Activity::Git),
+            CommandId::Terminal => self.toggle_terminal(),
             CommandId::ToggleWrap => self.toggle_wrap(),
             CommandId::ToggleDiffLayout => self.toggle_diff_view(),
             CommandId::ToggleRepositories => self.toggle_section(0),
@@ -4318,6 +4513,8 @@ impl App {
             Some(Activity::Search)
         } else if self.hits.activity_git.contains(position) {
             Some(Activity::Git)
+        } else if self.hits.activity_terminal.contains(position) {
+            Some(Activity::Terminal)
         } else {
             None
         };
@@ -4547,6 +4744,17 @@ impl App {
         }
         if self.hits.activity_git.contains(position) {
             self.set_activity(Activity::Git);
+            return;
+        }
+        if self.hits.activity_terminal.contains(position) {
+            self.set_activity(Activity::Terminal);
+            return;
+        }
+
+        if self.activity == Activity::Terminal {
+            if self.hits.terminal.contains(position) {
+                self.ensure_terminal();
+            }
             return;
         }
 
@@ -4926,6 +5134,13 @@ impl App {
         self.hover_explorer_action = None;
         let position = Position::new(column, row);
 
+        if self.activity == Activity::Terminal && self.hits.terminal.contains(position) {
+            if let Some(session) = self.terminal.as_mut() {
+                session.scroll(-delta);
+            }
+            return;
+        }
+
         // While file text is being dragged, the wheel scrolls the view and the
         // selection end follows the pointer. Without this the view moved but
         // the selected region stayed behind.
@@ -5041,9 +5256,13 @@ impl App {
         });
     }
 
-    fn tick(&mut self) {
+    fn tick(&mut self) -> bool {
         self.poll_sync();
         self.poll_search();
+        let mut terminal_changed = false;
+        if let Some(session) = self.terminal.as_mut() {
+            terminal_changed = session.drain();
+        }
         self.auto_scroll_file_selection();
         self.auto_scroll_diff_text_selection();
         if self.search_pending
@@ -5068,6 +5287,7 @@ impl App {
         {
             self.toast = None;
         }
+        terminal_changed
     }
 }
 
@@ -5075,11 +5295,47 @@ impl App {
 /// `main`, so panics in here are still cleaned up by ratatui's panic hook.
 pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result<()> {
     let mut app = App::new(repo, config)?;
+    let mut bracketed_paste = false;
+    let mut dirty = true;
+    let mut last_draw = Instant::now();
     loop {
-        terminal.draw(|frame| ui::draw(frame, &mut app))?;
+        // Bracketed paste changes what the outer terminal sends for pasted
+        // text. Enable it only while the terminal owns input so existing
+        // text fields keep receiving pasted characters as keys.
+        let wants_bracketed_paste = app.activity == Activity::Terminal
+            && app.palette.is_none()
+            && app.overlay.is_none()
+            && app.confirm.is_none();
+        if wants_bracketed_paste != bracketed_paste {
+            let _ = if wants_bracketed_paste {
+                execute!(std::io::stdout(), EnableBracketedPaste)
+            } else {
+                execute!(std::io::stdout(), DisableBracketedPaste)
+            };
+            bracketed_paste = wants_bracketed_paste;
+        }
 
-        let timeout = if app.selecting_file || app.selecting_diff_text {
+        let terminal_changed = app.tick();
+        let tick_changed = terminal_changed && app.activity == Activity::Terminal;
+        let dragging = app.selecting_file || app.selecting_diff_text;
+        let frame_interval = if dragging {
             DRAG_SCROLL_INTERVAL
+        } else {
+            Duration::from_millis(100)
+        };
+        if app.should_quit {
+            break;
+        }
+        if dirty || tick_changed || last_draw.elapsed() >= frame_interval {
+            terminal.draw(|frame| ui::draw(frame, &mut app))?;
+            dirty = false;
+            last_draw = Instant::now();
+        }
+
+        let timeout = if dragging {
+            DRAG_SCROLL_INTERVAL
+        } else if app.activity == Activity::Terminal {
+            Duration::from_millis(16)
         } else {
             Duration::from_millis(100)
         };
@@ -5087,15 +5343,16 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
             && let event = event::read()?
         {
             match event {
-                Event::Key(key) if key.kind == KeyEventKind::Press => app.on_key(key)?,
+                Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    if key.kind == KeyEventKind::Press || app.activity == Activity::Terminal {
+                        app.on_key(key)?;
+                    }
+                }
                 Event::Mouse(mouse) => app.on_mouse(mouse),
+                Event::Paste(text) => app.on_paste(text),
                 _ => {}
             }
-        }
-
-        app.tick();
-        if app.should_quit {
-            break;
+            dirty = true;
         }
     }
     Ok(())
@@ -5331,6 +5588,59 @@ mod tests {
             ..Config::default()
         };
         App::new(repo, config).expect("app")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_q_quits_from_the_terminal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = plain_app(dir.path());
+        app.on_key(KeyEvent::new(KeyCode::Char('`'), KeyModifiers::CONTROL))
+            .expect("enter terminal");
+        assert_eq!(app.activity, Activity::Terminal);
+        app.on_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL))
+            .expect("ctrl+q");
+        assert!(app.should_quit);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminal_owns_its_keys_and_remembers_the_previous_activity() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut app = plain_app(dir.path());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('`'), KeyModifiers::CONTROL))
+            .expect("enter terminal");
+        assert_eq!(app.activity, Activity::Terminal);
+        assert!(app.terminal.is_some());
+
+        // Ordinary shell input, including keys that quit elsewhere, must not
+        // reach the application shortcuts.
+        app.on_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE))
+            .expect("q to terminal");
+        assert!(!app.should_quit);
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL))
+            .expect("ctrl+c to terminal");
+        assert!(!app.should_quit);
+        assert_eq!(app.activity, Activity::Terminal);
+
+        // Ctrl+Shift+E switches away, and the shell keeps running.
+        app.on_key(KeyEvent::new(
+            KeyCode::Char('E'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ))
+        .expect("switch activity");
+        assert_eq!(app.activity, Activity::Files);
+        assert!(app.terminal.is_some());
+
+        // Entering from Source Control and leaving again returns there.
+        app.set_activity(Activity::Git);
+        app.on_key(KeyEvent::new(KeyCode::Char('`'), KeyModifiers::CONTROL))
+            .expect("enter terminal from git");
+        assert_eq!(app.activity, Activity::Terminal);
+        app.on_key(KeyEvent::new(KeyCode::Char('`'), KeyModifiers::CONTROL))
+            .expect("leave terminal");
+        assert_eq!(app.activity, Activity::Git);
     }
 
     #[test]

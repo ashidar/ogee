@@ -19,6 +19,8 @@ everything else: `ctrl+p`, `ctrl+shift+p` and `F1` open the file picker, typing
   working tree.
 - **Search** — find text across the working tree with include/exclude globs and
   replace every match.
+- **Terminal** — an integrated shell in the repository root, with scrollback,
+  resizing, ANSI colours and bracketed paste.
 - **Editor** — edit and save files in place, with syntax highlighting, line
   numbers and read-only previews for images.
 - **Source Control** — review changes, read diffs, stage files, hunks or lines,
@@ -30,8 +32,8 @@ Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line
 staging, unstaging, discarding, committing with hooks, browsing commit history,
 fetch / pull / push, an Explorer with editor tabs, in-place file editing,
-project-wide search with replace, a command palette with fuzzy file search and
-colour themes, and syntax highlighting are implemented. Branch management, stashes, rebases and
+project-wide search with replace, an integrated terminal, a command palette with
+fuzzy file search and colour themes, and syntax highlighting are implemented. Branch management, stashes, rebases and
 conflict resolution are not implemented, and neither are file history or blame.
 
 ## Install
@@ -143,6 +145,17 @@ opening a folder starts in the file tree.
 | `alt+c` | toggle case-sensitive matching |
 | `ctrl+enter` | replace all matches |
 
+**Terminal**
+
+| Key | Action |
+| --- | --- |
+| `` Ctrl+` ``, `F12` | open or close the Terminal activity |
+| `ctrl+shift+e` / `ctrl+shift+f` / `ctrl+shift+g` | leave the terminal for Explorer / Search / Source Control |
+| `ctrl+shift+p`, `F1` | open the command palette |
+| `ctrl+q`, `ctrl+shift+q` | quit ogee while the terminal has focus |
+| mouse wheel | scroll terminal history |
+| `enter` | restart the shell after it exits |
+
 **Editor**
 
 | Key | Action |
@@ -210,6 +223,7 @@ too. Commands that do not apply to the current view are left out of the list.
 | Key | Action |
 | --- | --- |
 | `ctrl+shift+e` / `ctrl+shift+f` / `ctrl+shift+g` | Explorer / Search / Source Control |
+| `` Ctrl+` ``, `F12` | Terminal |
 | `f` / `p` / `P` | fetch / pull / push |
 | `r` | refresh |
 | `L` | git command log |
@@ -220,10 +234,10 @@ too. Commands that do not apply to the current view are left out of the list.
 ## Explorer / file manager
 
 The activity bar on the far left switches between the working-tree Explorer,
-Source Control and Search. It uses Nerd Font icons by default and falls back to
-plain Unicode when `icons = "unicode"` is set in the configuration. The Source
-Control icon shows the total number of staged and unstaged files as a small
-badge.
+Source Control, Search and Terminal. It uses Nerd Font icons by default and
+falls back to plain Unicode when `icons = "unicode"` is set in the
+configuration. The Source Control icon shows the total number of staged and
+unstaged files as a small badge.
 
 The Explorer lists tracked and untracked files (respecting `.gitignore` in a git
 repository); click a folder to expand or collapse it and a file to open it in a
@@ -269,6 +283,24 @@ the results. Files with unsaved editor tabs are skipped and reported in the
 toast; everything else is written to disk and the search refreshes. Binary
 files, non-UTF-8 files, symbolic links and files larger than 2 MiB are skipped,
 and very large result sets are capped so the UI stays responsive.
+
+## Terminal
+
+The Terminal activity opens your shell (`$SHELL`, falling back to `/bin/sh`) in
+the repository root in the main pane, beside a sidebar with the shell status,
+working directory and key hints. The sidebar, header strip and one-cell outer
+frame keep the same gray colours as the other activities. The shell keeps
+running while you browse files, review diffs or search, and comes back where
+you left it. It supports ANSI colours, full-screen applications,
+scrollback with the mouse wheel, resizing with the window, and bracketed paste
+for pasted text. When the shell exits, press `Enter` to start a new one.
+
+While the terminal has focus, keys such as `Ctrl+C`, `Ctrl+P`, `q` and `Esc` go
+to the shell. Use `` Ctrl+` `` (or `F12` in terminals that cannot distinguish
+`` Ctrl+` ``) to leave, or `Ctrl+Shift+E/F/G` to jump to another activity.
+`Ctrl+Shift+P` / `F1` open the palette and `Ctrl+Q` (or `Ctrl+Shift+Q`) quits
+ogee. There is one session for now; mouse reporting for terminal applications
+and text selection inside the terminal are not implemented yet.
 
 ## Editor
 
@@ -564,7 +596,10 @@ cargo publish
   diagnostics or auto-formatting; files larger than 256 KiB are not highlighted.
 - The activity bar itself is mouse-only; use `Ctrl+Shift+E`, `Ctrl+Shift+G` or
   `Ctrl+Shift+F` to switch to Explorer, Source Control or Search from the
-  keyboard.
+  keyboard. The terminal toggles with `` Ctrl+` `` or `F12`.
+- The terminal runs one shell session. It does not yet forward mouse events to
+  full-screen applications, and text selection inside the terminal is not
+  implemented.
 - Published Linux binaries target x86_64 (musl). Other architectures can build
   from source.
 - `brew install ogee` without a tap requires homebrew-core adoption; the

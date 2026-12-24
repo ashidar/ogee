@@ -4,7 +4,8 @@ use anyhow::Context;
 use clap::Parser;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{
-    DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    DisableBracketedPaste, DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 
@@ -64,6 +65,7 @@ fn main() -> anyhow::Result<()> {
             std::io::stdout(),
             PopKeyboardEnhancementFlags,
             DisableMouseCapture,
+            DisableBracketedPaste,
             SetCursorStyle::DefaultUserShape
         );
         previous_hook(info);
@@ -75,6 +77,7 @@ fn main() -> anyhow::Result<()> {
         std::io::stdout(),
         PopKeyboardEnhancementFlags,
         DisableMouseCapture,
+        DisableBracketedPaste,
         SetCursorStyle::DefaultUserShape
     );
     ratatui::restore();

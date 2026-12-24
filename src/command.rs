@@ -27,6 +27,7 @@ pub enum CommandId {
     Explorer,
     Search,
     SourceControl,
+    Terminal,
     ToggleWrap,
     ToggleDiffLayout,
     ToggleRepositories,
@@ -129,6 +130,12 @@ pub const COMMANDS: &[Command] = &[
         title: "View: Source Control",
         alias: "/scm",
         keys: "ctrl+shift+g",
+    },
+    Command {
+        id: CommandId::Terminal,
+        title: "View: Terminal",
+        alias: "/terminal",
+        keys: "ctrl+`",
     },
     Command {
         id: CommandId::ToggleWrap,

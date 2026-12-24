@@ -35,7 +35,7 @@ mod unix {
 
     /// Escape sequences that undo the modes `main` turns on.
     pub(super) const RESTORE: &[u8] = b"\x1b[<1u\
-\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l\
+\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2004l\
 \x1b[0 q\x1b[?25h\x1b[0m\x1b[?1049l";
 
     struct TermiosSlot(UnsafeCell<MaybeUninit<libc::termios>>);
@@ -199,6 +199,7 @@ mod tests {
             "\x1b[?1003l",
             "\x1b[?1002l",
             "\x1b[?1000l",
+            "\x1b[?2004l",
             "\x1b[0 q",
             "\x1b[?25h",
             "\x1b[?1049l",
