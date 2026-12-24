@@ -7,6 +7,8 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-25
+
 ### Added
 
 - An integrated **Terminal** activity on the left bar. It runs `$SHELL` in the
@@ -282,6 +284,7 @@ user-facing changes in the Git history.
 
 Earlier releases are available from the Git tags and the GitHub releases page.
 
+[2.4.0]: https://github.com/ashidar/ogee/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/ashidar/ogee/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/ashidar/ogee/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ashidar/ogee/compare/v2.1.0...v2.2.0
