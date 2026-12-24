@@ -23,6 +23,10 @@ user-facing changes in the Git history.
 
 ### Changed
 
+- The demo GIF and the README screenshots were re-recorded with the integrated
+  terminal in the activity bar. The GIF now shows the command palette first,
+  previewing and keeping a colour theme through `/theme` before opening and
+  editing `src/checkout.rs`.
 - The palette now opens on file search from every entry point (clicking the
   field, `ctrl+p`, `ctrl+shift+p` and `F1`), and typing `>` switches to the
   command list. The empty file list leads with a `> Type a command` suggestion
@@ -37,6 +41,13 @@ user-facing changes in the Git history.
   while the palette is open, so the focused input stands out from the idle hint.
   Hovering the idle field previews the same treatment, so it reads as a button
   before it is clicked.
+
+### Fixed
+
+- The Source Control activity badge now draws the change count as a text pill
+  in Nerd Font mode as well. The previous circled-digit glyphs live in a
+  supplementary Unicode plane and appeared as garbled characters in some
+  terminals and terminal recorders.
 
 ## [2.3.1] - 2026-12-24
 

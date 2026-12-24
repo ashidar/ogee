@@ -11,12 +11,13 @@
 #   ? src/discounts.rs   new coupon module
 #   ? todo.md            untracked notes
 #
-# The recording starts in the Explorer and opens src/checkout.rs with `ctrl+p`,
-# adds a comment at the end and saves it. It then clicks the Source Control
-# activity, stages a few lines from the apply_coupon hunk, writes and commits a
-# message, opens the graph, and finally opens the command palette from `ctrl+p`
-# with `>`, previews a colour theme and keeps it. The edit and commit only touch
-# the temporary copy, so the scratch repository is left alone.
+# The recording starts in the Explorer and shows the command palette first:
+# `ctrl+p` opens the file picker, `>` switches to the command list, `/theme`
+# lists the themes and `tokyo` previews and keeps a colour theme. It then opens
+# src/checkout.rs with `ctrl+p`, adds a comment at the end and saves it. Next it
+# clicks the Source Control activity, stages a few lines from the apply_coupon
+# hunk, writes and commits a message, and opens the graph. The edit and commit
+# only touch the temporary copy, so the scratch repository is left alone.
 #
 # The click is injected by docs/demo.exp, because VHS cannot send mouse events.
 # The delay leaves enough time for the Explorer and editor sequence before the
@@ -35,13 +36,29 @@ Set TypingSpeed 40ms
 Set PlaybackSpeed 1.15
 
 Hide
-Type 'DEMO_CLICK_DELAY=14000 docs/run-demo.sh'
+Type 'DEMO_CLICK_DELAY=20000 docs/run-demo.sh'
 Enter
 Sleep 3.5s
 Show
 Sleep 500ms
 
-# Palette: open the file by name, which does not depend on the tree order.
+# Command palette: switch from the file picker to commands, then preview a
+# colour theme and keep it. Moving through the theme list recolours the screen.
+Ctrl+P
+Sleep 800ms
+Type ">"
+Sleep 800ms
+Type "/theme"
+Sleep 800ms
+Enter
+Sleep 900ms
+Type "tokyo"
+Sleep 1.8s
+Enter
+Sleep 2s
+
+# Palette file search: open the file by name, which does not depend on the
+# tree order.
 Ctrl+P
 Sleep 800ms
 Type "checkout"
@@ -59,8 +76,8 @@ Sleep 1.5s
 Escape
 Sleep 1s
 
-# Wait for the Source Control activity click at about 14 seconds.
-Sleep 5s
+# Wait for the Source Control activity click at about 20 seconds.
+Sleep 2.5s
 
 # Load the first change so the diff pane has something to show.
 Type "j"
@@ -112,21 +129,6 @@ Tab
 Sleep 1.4s
 Type "j"
 Type "j"
-Sleep 2.0s
-
-# Command palette: open it from the file picker with `>`, then preview a theme
-# and keep it. Moving through the theme list recolours the whole screen.
-Ctrl+P
-Sleep 900ms
-Type ">"
-Sleep 900ms
-Type "/theme"
-Sleep 900ms
-Enter
-Sleep 900ms
-Type "tokyo"
-Sleep 1.8s
-Enter
 Sleep 2.0s
 
 Hide

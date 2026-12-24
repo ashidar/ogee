@@ -468,7 +468,8 @@ cargo run -- .
 記録します。`docs/run-demo.sh` が demo リポジトリの一時コピーを用意し、毎回同じ
 ステージ済み／未ステージの変更を適用してから、`expect` 経由で ogee を起動します。
 これにより、記録中に Source Control アクティビティをクリックできます。GIF は
-Explorer から始まり、`src/checkout.rs` を開いて編集し、Source Control に移って
+Explorer から始まり、まずコマンドパレットで `/theme` のテーマをプレビューして
+適用し、続いて `src/checkout.rs` を開いて編集し、Source Control に移って
 選択した行をコミットします:
 
 ```sh

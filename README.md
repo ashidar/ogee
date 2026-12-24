@@ -489,9 +489,10 @@ temporary repository.
 The screenshots and the demo GIF are recorded with [VHS](https://github.com/charmbracelet/vhs).
 `docs/run-demo.sh` prepares a temporary copy of the demo repository, applies the
 same staged/unstaged changes every time and opens ogee through `expect` so the
-recording can click the Source Control activity. The GIF starts in the Explorer,
-opens and edits `src/checkout.rs`, then moves to Source Control and commits a
-few selected lines:
+recording can click the Source Control activity. The GIF starts in the Explorer
+with the command palette — previewing and keeping a colour theme through
+`/theme` — then opens and edits `src/checkout.rs`, moves to Source Control and
+commits a few selected lines:
 
 ```sh
 brew install vhs expect   # macOS; install `expect` with your package manager on Linux

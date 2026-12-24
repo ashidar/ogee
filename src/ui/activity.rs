@@ -68,28 +68,6 @@ fn badge_label(count: usize) -> Option<String> {
     }
 }
 
-/// Nerd Font circled-number glyphs (Material Design Icons). The circle is
-/// filled, so the digit shows the activity cell's background through it.
-fn badge_glyph(count: usize) -> Option<char> {
-    const CIRCLES: [char; 10] = [
-        '\u{f0ca0}',
-        '\u{f0ca2}',
-        '\u{f0ca4}',
-        '\u{f0ca6}',
-        '\u{f0ca8}',
-        '\u{f0caa}',
-        '\u{f0cac}',
-        '\u{f0cae}',
-        '\u{f0cb0}',
-        '\u{f0fec}',
-    ];
-    match count {
-        0 => None,
-        1..=10 => Some(CIRCLES[count - 1]),
-        _ => Some('\u{f0cb2}'),
-    }
-}
-
 fn badge_line(label: &str, theme: &Theme) -> Line<'static> {
     Line::from(Span::styled(
         format!(" {label} "),
@@ -184,27 +162,13 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
                 width: content_width,
                 height: 1,
             };
-            match app.config.icons {
-                IconStyle::Nerd => {
-                    if let Some(glyph) = badge_glyph(count) {
-                        frame.render_widget(
-                            Paragraph::new(Line::from(Span::styled(
-                                glyph.to_string(),
-                                Style::default().fg(theme.accent),
-                            )))
-                            .alignment(Alignment::Center),
-                            badge_area,
-                        );
-                    }
-                }
-                IconStyle::Unicode => {
-                    if let Some(label) = badge_label(count) {
-                        frame.render_widget(
-                            Paragraph::new(badge_line(&label, &theme)).alignment(Alignment::Center),
-                            badge_area,
-                        );
-                    }
-                }
+            // A text pill works with every font; the circled Nerd Font glyphs
+            // live in a supplementary plane and are mangled by some terminals.
+            if let Some(label) = badge_label(count) {
+                frame.render_widget(
+                    Paragraph::new(badge_line(&label, &theme)).alignment(Alignment::Center),
+                    badge_area,
+                );
             }
         }
 
@@ -256,16 +220,6 @@ mod tests {
         assert_eq!(badge_label(99).as_deref(), Some("99"));
         assert_eq!(badge_label(100).as_deref(), Some("99+"));
         assert!(badge_label(999).is_some());
-    }
-
-    #[test]
-    fn nerd_badge_uses_circled_digits_and_9_plus() {
-        assert_eq!(badge_glyph(0), None);
-        assert_eq!(badge_glyph(1), Some('\u{f0ca0}'));
-        assert_eq!(badge_glyph(7), Some('\u{f0cac}'));
-        assert_eq!(badge_glyph(10), Some('\u{f0fec}'));
-        assert_eq!(badge_glyph(11), Some('\u{f0cb2}'));
-        assert_eq!(badge_glyph(120), Some('\u{f0cb2}'));
     }
 
     #[test]
