@@ -7,8 +7,17 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+### Added
+
+- Two hand-written themes: **Ogee**, the ink-and-cream palette from the icon
+  with a verdigris accent, and **Ogee Paper**, its light counterpart.
+
 ### Changed
 
+- Ayu is now the default theme. The hand-written Ogee and Ogee Paper themes are
+  available as alternatives, `dark` remains the VS Code-style palette, and
+  `theme = "og"` is accepted as an alias for `ogee`. Configurations that already
+  name a theme keep it.
 - The command field shows accent rails down its sides and an accent mode name
   while the palette is open, so the focused input stands out from the idle hint.
   Hovering the idle field previews the same treatment, so it reads as a button

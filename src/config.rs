@@ -17,7 +17,7 @@ pub struct Config {
     pub refresh_debounce_ms: u64,
     /// Lines of context shown around each diff hunk.
     pub context_lines: u32,
-    /// Colour palette: a dark editor palette or the terminal's own colours.
+    /// Colour palette: one of the named themes, or the terminal's own colours.
     pub theme: ThemeKind,
     /// Glyph set for activity and list icons.
     pub icons: IconStyle,
@@ -54,6 +54,9 @@ pub enum DiffMode {
 pub struct ThemeKind(&'static str);
 
 impl ThemeKind {
+    pub const AYU: Self = Self("ayu");
+    pub const OGEE: Self = Self("ogee");
+    pub const OGEE_PAPER: Self = Self("ogee-paper");
     pub const DARK: Self = Self("dark");
     pub const TERMINAL: Self = Self("terminal");
 
@@ -78,7 +81,7 @@ impl ThemeKind {
 
 impl Default for ThemeKind {
     fn default() -> Self {
-        Self::DARK
+        Self::AYU
     }
 }
 
@@ -113,7 +116,7 @@ impl Default for Config {
             watch: true,
             refresh_debounce_ms: 300,
             context_lines: 3,
-            theme: ThemeKind::DARK,
+            theme: ThemeKind::AYU,
             icons: IconStyle::Nerd,
             diff_mode: DiffMode::Auto,
             wrap: true,
@@ -214,10 +217,21 @@ mod tests {
     fn theme_names_are_validated() {
         let config: Config = toml::from_str("theme = \"tokyonight\"").expect("config");
         assert_eq!(config.theme.name(), "tokyonight");
-        // The pre-2.0 spelling still works.
+        let config: Config = toml::from_str("theme = \"ogee\"").expect("config");
+        assert_eq!(config.theme.name(), "ogee");
+        let config: Config = toml::from_str("theme = \"ogee-paper\"").expect("config");
+        assert_eq!(config.theme.name(), "ogee-paper");
+        // The pre-2.0 spellings still work.
         let config: Config = toml::from_str("theme = \"vscode\"").expect("config");
         assert_eq!(config.theme.name(), "dark");
+        let config: Config = toml::from_str("theme = \"og\"").expect("config");
+        assert_eq!(config.theme.name(), "ogee");
         assert!(toml::from_str::<Config>("theme = \"nope\"").is_err());
+    }
+
+    #[test]
+    fn the_default_theme_is_ayu() {
+        assert_eq!(Config::default().theme.name(), "ayu");
     }
 
     #[test]

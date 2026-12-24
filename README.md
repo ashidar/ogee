@@ -357,7 +357,7 @@ instead of freezing the terminal.
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "dark"              # any name from the theme picker, or "terminal"
+theme = "ayu"               # any name from the theme picker, or "terminal"
 icons = "nerd"              # or "unicode" without a patched font
 diff_mode = "auto"          # auto, inline, side-by-side
 wrap = true                 # wrap long diff lines in both layouts
@@ -372,17 +372,19 @@ show_graph = true
 `refresh_debounce_ms` controls how long ogee waits after the last filesystem
 event. Set `watch = false` when working over a slow or network filesystem.
 
-`theme` takes any name the picker lists. `dark` is the default editor palette,
-`terminal` inherits your terminal's own 16 colours, and the rest are ports of
-opencode's built-in themes: `aura`, `ayu`, `carbonfox`, `catppuccin` (plus
-`catppuccin-frappe` and `catppuccin-macchiato`), `cobalt2`, `cursor`, `dracula`,
-`everforest`, `flexoki`, `github`, `gruvbox`, `kanagawa`, `lucent-orng`,
-`material`, `matrix`, `mercury`, `monokai`, `nightowl`, `nord`, `one-dark`,
-`opencode`, `opencode-classic`, `orng`, `osaka-jade`, `palenight`, `rosepine`,
-`solarized`, `synthwave84`, `tokyonight`, `vercel`, `vesper` and `zenburn`. An
-unknown name is rejected when the file is parsed. `/theme` opens the picker:
-`↑` / `↓` preview the theme under the cursor, `Enter` keeps it and `Esc` goes
-back to the saved one. Nothing is written until `Enter`.
+`theme` takes any name the picker lists. `ayu` is the default: a port of Ike
+Kurghinyan's warm amber theme. `ogee` and `ogee-paper` are hand-written
+ink-and-cream palettes, and `dark` is the VS Code-style palette ogee used to
+ship with (`vscode` still works). `terminal` inherits your terminal's own 16
+colours; the rest are ports of opencode's built-in themes: `aura`, `carbonfox`,
+`catppuccin` (plus `catppuccin-frappe` and `catppuccin-macchiato`), `cobalt2`,
+`cursor`, `dracula`, `everforest`, `flexoki`, `github`, `gruvbox`, `kanagawa`,
+`lucent-orng`, `material`, `matrix`, `mercury`, `monokai`, `nightowl`, `nord`,
+`one-dark`, `opencode`, `opencode-classic`, `orng`, `osaka-jade`, `palenight`,
+`rosepine`, `solarized`, `synthwave84`, `tokyonight`, `vercel`, `vesper` and
+`zenburn`. An unknown name is rejected when the file is parsed. `/theme` opens
+the picker: `↑` / `↓` preview the theme under the cursor, `Enter` keeps it and
+`Esc` goes back to the saved one. Nothing is written until `Enter`.
 
 Changing the sidebar width, the side-by-side split, the section menu, the `t`
 diff layout or the `w` line-wrapping setting writes these values back to the
@@ -427,8 +429,9 @@ stderr; ogee then starts with defaults for that run.
 - **The layout follows VS Code's Source Control view**: an activity bar for the
   Explorer and Source Control, commit input at the top of the Changes section,
   Staged Changes above Changes, right-aligned status letters, hunk headers with
-  stage actions, and tabs for diffs and files. The default palette is a dark
-  editor palette; `/theme` picks one of the ported themes or `terminal` to
+  stage actions, and tabs for diffs and files. The default **Ayu** palette is
+  the warm amber port, while `ogee` and `ogee-paper` are hand-written
+  ink-and-cream alternatives; `/theme` picks any of them or `terminal` to
   inherit your terminal colours.
 
 ## Development

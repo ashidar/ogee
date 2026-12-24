@@ -776,6 +776,7 @@ fn file_row(
         .map(|(_, name)| name)
         .unwrap_or(&file.path);
     let (icon, color) = crate::ui::file_icons::file_icon(name, app.config.icons);
+    let color = color.map_or(theme.dim, |color| theme.icon(color));
     let count = format!("{} ", file.matches.len());
     let prefix = 1 + 2 + UnicodeWidthStr::width(icon) + 1;
     let path_width = width.saturating_sub(prefix + UnicodeWidthStr::width(count.as_str()));
@@ -785,10 +786,7 @@ fn file_row(
             if file.expanded { "▾ " } else { "▸ " },
             Style::default().fg(theme.dim),
         ),
-        Span::styled(
-            format!("{icon} "),
-            Style::default().fg(color.unwrap_or(theme.dim)),
-        ),
+        Span::styled(format!("{icon} "), Style::default().fg(color)),
         Span::styled(
             fit_path(&file.path, path_width),
             Style::default().fg(theme.text),

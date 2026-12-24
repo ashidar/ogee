@@ -6105,6 +6105,25 @@ mod tests {
     }
 
     #[test]
+    fn filtering_the_theme_picker_previews_the_only_hit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        open_commands(&mut app);
+        type_text(&mut app, "/theme");
+        press(&mut app, KeyCode::Enter);
+        type_text(&mut app, "paper");
+
+        assert_eq!(
+            app.theme.editor_bg,
+            Theme::for_name("ogee-paper").editor_bg,
+            "the light theme should preview as soon as it is the only hit"
+        );
+        assert_eq!(app.config.theme.name(), "ayu");
+    }
+
+    #[test]
     fn go_to_line_moves_the_caret() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("lines.txt"), "one\ntwo\nthree\nfour\n").expect("file");

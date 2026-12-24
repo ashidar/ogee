@@ -343,7 +343,7 @@ Changes の上部にコミット入力があります。差分の確認、一部
 watch = true
 refresh_debounce_ms = 300
 context_lines = 3
-theme = "dark"              # テーマピッカーの名前、または "terminal"
+theme = "ayu"               # テーマピッカーの名前、または "terminal"
 icons = "nerd"              # "unicode" で Nerd Font なしでも表示可能
 diff_mode = "auto"          # auto, inline, side-by-side
 wrap = true                 # 両レイアウトで長い行を折り返す
@@ -358,9 +358,11 @@ show_graph = true
 `refresh_debounce_ms` は最後のファイルシステムイベントから更新までの待ち時間です。
 遅いファイルシステムやネットワーク越しに作業するときは `watch = false` にしてください。
 
-`theme` にはピッカーに出る名前をそのまま書けます。`dark` は既定のエディタパレット、
+`theme` にはピッカーに出る名前をそのまま書けます。`ayu` が既定で、Ike Kurghinyan さんの
+暖かい琥珀色のテーマの移植です。`ogee` と `ogee-paper` はアイコンの ink と cream から
+作った手書きのパレット、`dark` は以前の既定だった VS Code 風パレット（`vscode` 表記も可）、
 `terminal` はターミナル自身の16色、残りは opencode の組み込みテーマの移植です：
-`aura`、`ayu`、`carbonfox`、`catppuccin`（`catppuccin-frappe` / `catppuccin-macchiato` も）、
+`aura`、`carbonfox`、`catppuccin`（`catppuccin-frappe` / `catppuccin-macchiato` も）、
 `cobalt2`、`cursor`、`dracula`、`everforest`、`flexoki`、`github`、`gruvbox`、`kanagawa`、
 `lucent-orng`、`material`、`matrix`、`mercury`、`monokai`、`nightowl`、`nord`、`one-dark`、
 `opencode`、`opencode-classic`、`orng`、`osaka-jade`、`palenight`、`rosepine`、`solarized`、
@@ -409,8 +411,9 @@ CLI ツールで一般的な方式です。ogee は Homebrew のプレフィッ�
 - **レイアウトは VS Code の Source Control ビューに従います**: Explorer と Source
   Control を切り替えるアクティビティバー、Changes セクション上部のコミット入力、
   Changes の上に Staged Changes、右寄せのステータス文字、ステージアクション付きの
-  ハンクヘッダー、差分とファイル用のタブ。既定のパレットはダークなエディタパレットで、
-  `/theme` から移植したテーマか `terminal`（ターミナルの色を継承）を選べます。
+  ハンクヘッダー、差分とファイル用のタブ。既定の **Ayu** パレットは暖かい琥珀色の移植で、
+  `ogee` と `ogee-paper` はアイコンの ink と cream を使った手書きのパレットです。
+  `/theme` からこれらのテーマ、または `terminal`（ターミナルの色を継承）を選べます。
 
 ## 開発
 

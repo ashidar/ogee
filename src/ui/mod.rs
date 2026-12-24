@@ -334,9 +334,32 @@ pub(crate) fn vertical_divider(frame: &mut Frame, area: Rect, color: Color, back
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::git::Repo;
+    use crate::ui::theme::Theme;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::layout::Position;
+
+    #[test]
+    fn both_ogee_themes_draw_the_main_view() {
+        for name in ["ogee", "ogee-paper"] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+            let repo = Repo::plain(dir.path()).expect("repo");
+            let mut app = App::new(repo, Config::default()).expect("app");
+            app.theme = Theme::for_name(name);
+
+            let mut terminal = Terminal::new(TestBackend::new(90, 20)).expect("terminal");
+            terminal.draw(|frame| draw(frame, &mut app)).expect("draw");
+
+            assert_eq!(
+                terminal.backend().buffer()[(0, 0)].bg,
+                app.theme.editor_bg,
+                "{name} should paint the window background"
+            );
+        }
+    }
 
     #[test]
     fn vertical_divider_draws_a_thin_glyph_instead_of_a_filled_cell() {

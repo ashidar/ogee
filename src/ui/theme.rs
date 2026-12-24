@@ -1,8 +1,10 @@
 //! Colour palettes.
 //!
-//! `dark` is the editor palette ogee shipped with; `terminal` falls back to the
-//! terminal's own 16 colours. The rest are ports of opencode's built-in themes,
-//! generated into [`themes`] by `scripts/gen-themes.py`.
+//! `ayu` is the default warm amber palette, ported from Ike Kurghinyan's theme.
+//! `ogee` and `ogee-paper` are hand-written ink-and-cream palettes, `dark` is
+//! the VS Code-style palette ogee used to ship with, and `terminal` falls back
+//! to the terminal's own 16 colours. The rest are ports of opencode's built-in
+//! themes, generated into [`themes`] by `scripts/gen-themes.py`.
 
 use ratatui::style::{Color, Modifier, Style};
 
@@ -105,12 +107,15 @@ impl Theme {
     pub fn for_name(name: &str) -> Self {
         match canonical(name) {
             Some("terminal") => Self::terminal(),
-            Some("dark") | None => Self::dark(),
+            Some("ogee") => Self::ogee(),
+            Some("ogee-paper") => Self::ogee_paper(),
+            Some("dark") => Self::dark(),
             Some(other) => PALETTES
                 .iter()
                 .find(|palette| palette.name == other)
                 .map(Self::from_palette)
-                .unwrap_or_else(Self::dark),
+                .unwrap_or_else(|| Self::for_kind(crate::config::ThemeKind::default())),
+            None => Self::for_kind(crate::config::ThemeKind::default()),
         }
     }
 
@@ -161,6 +166,103 @@ impl Theme {
             syntax_code: palette.syntax_code,
             search_match_bg: palette.match_bg,
             search_match_fg: palette.background,
+        }
+    }
+
+    /// The ogee palette: the icon's ink background and cream text with a
+    /// verdigris accent.
+    fn ogee() -> Self {
+        Self {
+            sidebar_bg: Color::Rgb(17, 22, 29),
+            editor_bg: Color::Rgb(13, 17, 23),
+            input_bg: Color::Rgb(26, 34, 44),
+            input_bg_focus: Color::Rgb(36, 46, 59),
+            gutter_bg: Color::Rgb(17, 22, 29),
+            panel_border: Color::Rgb(42, 52, 65),
+            border_hover: Color::Rgb(61, 76, 94),
+            text: Color::Rgb(244, 241, 232),
+            dim: Color::Rgb(145, 154, 164),
+            selection: Color::Rgb(36, 65, 63),
+            inactive_selection: Color::Rgb(30, 39, 50),
+            text_selection: Color::Rgb(42, 74, 70),
+            hover: Color::Rgb(28, 37, 48),
+            selection_text: Color::Rgb(244, 241, 232),
+            accent: Color::Rgb(95, 179, 161),
+            accent_hover: Color::Rgb(119, 196, 179),
+            status_fg: Color::Rgb(13, 17, 23),
+            added_bg: Color::Rgb(18, 41, 28),
+            added_fg: Color::Rgb(124, 203, 138),
+            removed_bg: Color::Rgb(46, 22, 24),
+            removed_fg: Color::Rgb(226, 139, 139),
+            hunk_bg: Color::Rgb(23, 50, 74),
+            hunk_fg: Color::Rgb(156, 196, 228),
+            badge_modified: Color::Rgb(216, 179, 106),
+            badge_added: Color::Rgb(124, 203, 138),
+            badge_deleted: Color::Rgb(226, 139, 139),
+            badge_renamed: Color::Rgb(127, 180, 217),
+            badge_untracked: Color::Rgb(124, 203, 138),
+            badge_conflict: Color::Rgb(226, 139, 139),
+            syntax_keyword: Color::Rgb(230, 195, 132),
+            syntax_type: Color::Rgb(156, 207, 216),
+            syntax_function: Color::Rgb(240, 217, 168),
+            syntax_string: Color::Rgb(168, 201, 154),
+            syntax_number: Color::Rgb(217, 166, 196),
+            syntax_comment: Color::Rgb(124, 135, 148),
+            syntax_constant: Color::Rgb(127, 180, 217),
+            syntax_property: Color::Rgb(95, 179, 161),
+            syntax_heading: Color::Rgb(230, 195, 132),
+            syntax_link: Color::Rgb(95, 179, 161),
+            syntax_code: Color::Rgb(168, 201, 154),
+            search_match_bg: Color::Rgb(90, 74, 30),
+            search_match_fg: Color::Rgb(244, 241, 232),
+        }
+    }
+
+    /// The light counterpart: cream paper, ink text and a deeper verdigris.
+    fn ogee_paper() -> Self {
+        Self {
+            sidebar_bg: Color::Rgb(234, 229, 217),
+            editor_bg: Color::Rgb(244, 241, 232),
+            input_bg: Color::Rgb(222, 215, 200),
+            input_bg_focus: Color::Rgb(209, 200, 182),
+            gutter_bg: Color::Rgb(234, 229, 217),
+            panel_border: Color::Rgb(194, 184, 165),
+            border_hover: Color::Rgb(169, 158, 137),
+            text: Color::Rgb(13, 17, 23),
+            dim: Color::Rgb(72, 82, 92),
+            selection: Color::Rgb(207, 227, 221),
+            inactive_selection: Color::Rgb(216, 209, 191),
+            text_selection: Color::Rgb(185, 216, 208),
+            hover: Color::Rgb(224, 217, 201),
+            selection_text: Color::Rgb(13, 17, 23),
+            accent: Color::Rgb(24, 107, 94),
+            accent_hover: Color::Rgb(20, 96, 85),
+            status_fg: Color::Rgb(244, 241, 232),
+            added_bg: Color::Rgb(221, 240, 223),
+            added_fg: Color::Rgb(30, 107, 54),
+            removed_bg: Color::Rgb(244, 220, 220),
+            removed_fg: Color::Rgb(160, 58, 58),
+            hunk_bg: Color::Rgb(220, 233, 245),
+            hunk_fg: Color::Rgb(32, 92, 138),
+            badge_modified: Color::Rgb(138, 90, 0),
+            badge_added: Color::Rgb(30, 107, 54),
+            badge_deleted: Color::Rgb(160, 58, 58),
+            badge_renamed: Color::Rgb(32, 92, 138),
+            badge_untracked: Color::Rgb(30, 107, 54),
+            badge_conflict: Color::Rgb(160, 58, 58),
+            syntax_keyword: Color::Rgb(122, 79, 181),
+            syntax_type: Color::Rgb(24, 107, 94),
+            syntax_function: Color::Rgb(138, 90, 0),
+            syntax_string: Color::Rgb(74, 122, 58),
+            syntax_number: Color::Rgb(160, 58, 90),
+            syntax_comment: Color::Rgb(94, 106, 118),
+            syntax_constant: Color::Rgb(32, 92, 138),
+            syntax_property: Color::Rgb(24, 107, 94),
+            syntax_heading: Color::Rgb(122, 79, 181),
+            syntax_link: Color::Rgb(32, 92, 138),
+            syntax_code: Color::Rgb(138, 90, 0),
+            search_match_bg: Color::Rgb(241, 217, 138),
+            search_match_fg: Color::Rgb(13, 17, 23),
         }
     }
 
@@ -258,6 +360,26 @@ impl Theme {
         }
     }
 
+    /// Whether the theme paints a light background.
+    pub fn is_light(&self) -> bool {
+        let Color::Rgb(r, g, b) = self.editor_bg else {
+            return false;
+        };
+        let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+        luminance > 140.0
+    }
+
+    /// Adjust a decorative colour, such as a file-type icon, so it stays
+    /// legible on the theme's background. The icon table is tuned for dark
+    /// editors, so light themes darken the colours they use.
+    pub fn icon(&self, color: Color) -> Color {
+        if self.is_light() {
+            darken(color, 0.45)
+        } else {
+            color
+        }
+    }
+
     pub fn badge(&self, badge: char) -> Color {
         match badge {
             'M' | 'T' => self.badge_modified,
@@ -297,9 +419,15 @@ impl Theme {
 }
 
 /// The canonical name for a configured theme, accepting the names in
-/// [`names`] and the `vscode` alias for `dark`.
+/// [`names`], the `og` alias for `ogee` and the `vscode` alias for `dark`.
 pub(crate) fn canonical(name: &str) -> Option<&'static str> {
     let name = name.trim();
+    if name.eq_ignore_ascii_case("ogee") || name.eq_ignore_ascii_case("og") {
+        return Some("ogee");
+    }
+    if name.eq_ignore_ascii_case("ogee-paper") {
+        return Some("ogee-paper");
+    }
     if name.eq_ignore_ascii_case("dark") || name.eq_ignore_ascii_case("vscode") {
         return Some("dark");
     }
@@ -315,7 +443,7 @@ pub(crate) fn canonical(name: &str) -> Option<&'static str> {
 /// Every theme name, in picker order: the built-ins first, then the ported
 /// palettes alphabetically (the generator sorts them).
 pub(crate) fn names() -> Vec<&'static str> {
-    let mut names = vec!["dark", "terminal"];
+    let mut names = vec!["ogee", "ogee-paper", "dark", "terminal"];
     names.extend(PALETTES.iter().map(|palette| palette.name));
     names
 }
@@ -323,7 +451,10 @@ pub(crate) fn names() -> Vec<&'static str> {
 /// The label shown in the theme picker.
 pub(crate) fn label(name: &'static str) -> &'static str {
     match name {
-        "dark" => "Dark (default)",
+        "ayu" => "Ayu (default)",
+        "ogee" => "Ogee",
+        "ogee-paper" => "Ogee Paper",
+        "dark" => "Dark",
         "terminal" => "Terminal colours",
         other => PALETTES
             .iter()
@@ -343,6 +474,15 @@ fn lighten(color: Color, amount: f32) -> Color {
         let value = f32::from(channel);
         (value + (255.0 - value) * amount).round() as u8
     };
+    Color::Rgb(mix(r), mix(g), mix(b))
+}
+
+/// Blend a colour toward black, used to keep icons legible on light themes.
+fn darken(color: Color, amount: f32) -> Color {
+    let Color::Rgb(r, g, b) = color else {
+        return color;
+    };
+    let mix = |channel: u8| -> u8 { (f32::from(channel) * (1.0 - amount)).round() as u8 };
     Color::Rgb(mix(r), mix(g), mix(b))
 }
 
@@ -389,15 +529,59 @@ mod tests {
     }
 
     #[test]
-    fn terminal_and_dark_stay_first_in_the_picker() {
+    fn builtin_themes_stay_first_in_the_picker() {
         let names = names();
-        assert_eq!(&names[..2], &["dark", "terminal"]);
+        assert_eq!(&names[..4], &["ogee", "ogee-paper", "dark", "terminal"]);
+    }
+
+    #[test]
+    fn ogee_uses_the_icon_ink_and_cream() {
+        let theme = Theme::for_name("ogee");
+        assert_eq!(theme.editor_bg, Color::Rgb(13, 17, 23));
+        assert_eq!(theme.text, Color::Rgb(244, 241, 232));
+        assert_eq!(theme.accent, Color::Rgb(95, 179, 161));
+        // `og` is the binary's name, so it resolves to the same palette.
+        assert_eq!(Theme::for_name("og").editor_bg, theme.editor_bg);
+    }
+
+    #[test]
+    fn ogee_paper_inverts_the_ink_and_cream() {
+        let theme = Theme::for_name("ogee-paper");
+        assert_eq!(theme.editor_bg, Color::Rgb(244, 241, 232));
+        assert_eq!(theme.text, Color::Rgb(13, 17, 23));
+        assert_eq!(theme.accent, Color::Rgb(24, 107, 94));
+    }
+
+    #[test]
+    fn light_themes_darken_the_file_icons() {
+        let icon = Color::Rgb(241, 224, 90);
+        assert_eq!(Theme::for_name("ogee").icon(icon), icon);
+        let Color::Rgb(r, g, b) = Theme::for_name("ogee-paper").icon(icon) else {
+            panic!("icon colour should stay RGB");
+        };
+        assert!(r < 241 && g < 224 && b < 90);
+    }
+
+    #[test]
+    fn the_default_theme_is_labelled_in_the_picker() {
+        assert_eq!(label("ayu"), "Ayu (default)");
+        assert_eq!(label("ogee"), "Ogee");
+    }
+
+    #[test]
+    fn ayu_is_the_default_theme() {
+        let default = crate::config::ThemeKind::default();
+        assert_eq!(default.name(), "ayu");
+        assert_eq!(
+            Theme::for_kind(default).editor_bg,
+            Theme::for_name("ayu").editor_bg
+        );
     }
 
     #[test]
     fn unknown_names_fall_back_to_the_default() {
         let theme = Theme::for_name("nope");
-        assert_eq!(theme.editor_bg, Theme::for_name("dark").editor_bg);
+        assert_eq!(theme.editor_bg, Theme::for_name("ayu").editor_bg);
     }
 
     #[test]

@@ -52,7 +52,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
             (glyph, theme.dim)
         } else {
             let (glyph, color) = crate::ui::file_icons::file_icon(&entry.name, app.config.icons);
-            (glyph, color.unwrap_or(theme.dim))
+            (glyph, color.map_or(theme.dim, |color| theme.icon(color)))
         };
         // Actions only appear while the pointer is over the row, so the tree
         // itself stays uncluttered. Folders offer expand-all, rename and
