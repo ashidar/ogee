@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::app::{App, Focus};
+use crate::app::{App, Focus, SectionHeader};
 use crate::git::graph::GraphLine;
 use crate::ui::theme::Theme;
 use crate::ui::{pad_spans, right_align};
@@ -106,7 +106,11 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         format!("{} ", app.graph.commit_count()),
         Style::default().fg(theme.dim),
     );
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let mut line = Line::from(spans);
+    if app.hover_section_header == Some(SectionHeader::Graph) {
+        line = line.style(Style::default().bg(theme.hover));
+    }
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn graph_row(

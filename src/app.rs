@@ -157,6 +157,14 @@ pub enum Activity {
     Terminal,
 }
 
+/// Collapsible section headers in the Source Control sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionHeader {
+    Repositories,
+    Changes,
+    Graph,
+}
+
 /// Clickable buttons in the Search sidebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchButton {
@@ -580,6 +588,7 @@ pub struct App {
     pub hover_activity: Option<Activity>,
     pub hover_activity_menu_button: bool,
     pub hover_activity_menu: Option<usize>,
+    pub hover_section_header: Option<SectionHeader>,
     pub hover_explorer: Option<usize>,
     pub hover_search_row: Option<usize>,
     pub hover_search_button: Option<SearchButton>,
@@ -737,6 +746,7 @@ impl App {
             hover_activity: None,
             hover_activity_menu_button: false,
             hover_activity_menu: None,
+            hover_section_header: None,
             hover_explorer: None,
             hover_search_row: None,
             hover_search_button: None,
@@ -2798,6 +2808,7 @@ impl App {
         self.hover_activity = None;
         self.hover_activity_menu_button = false;
         self.hover_activity_menu = None;
+        self.hover_section_header = None;
         self.hover_explorer = None;
         self.hover_search_row = None;
         self.hover_search_button = None;
@@ -4676,6 +4687,15 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(position))
             .map(|(_, index)| *index);
+        self.hover_section_header = if self.hits.repositories_header.contains(position) {
+            Some(SectionHeader::Repositories)
+        } else if self.hits.changes_header.contains(position) {
+            Some(SectionHeader::Changes)
+        } else if self.hits.graph_header.contains(position) {
+            Some(SectionHeader::Graph)
+        } else {
+            None
+        };
         self.hover_search_row = self
             .hits
             .search_rows
@@ -5301,6 +5321,7 @@ impl App {
         self.hover_activity = None;
         self.hover_activity_menu_button = false;
         self.hover_activity_menu = None;
+        self.hover_section_header = None;
         self.hover_explorer = None;
         self.hover_search_row = None;
         self.hover_search_button = None;
@@ -6449,6 +6470,47 @@ mod tests {
 
         assert_eq!(app.activity, Activity::Search);
         assert_eq!(app.search.field, Some(SearchField::Query));
+    }
+
+    #[test]
+    fn hovering_source_control_headers_highlights_them() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Git);
+        app.toast = None;
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("terminal");
+        terminal
+            .draw(|frame| ui::draw(frame, &mut app))
+            .expect("draw");
+
+        let headers = [
+            (SectionHeader::Repositories, app.hits.repositories_header),
+            (SectionHeader::Changes, app.hits.changes_header),
+            (SectionHeader::Graph, app.hits.graph_header),
+        ];
+        for (header, rect) in headers {
+            assert!(rect.width > 1 && rect.height == 1);
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Moved,
+                column: rect.x + 1,
+                row: rect.y,
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_eq!(app.hover_section_header, Some(header));
+            terminal
+                .draw(|frame| ui::draw(frame, &mut app))
+                .expect("draw");
+            let buffer = terminal.backend().buffer();
+            assert_eq!(
+                buffer[(rect.x + 1, rect.y)].bg,
+                app.theme.hover,
+                "{header:?} header should use the hover background"
+            );
+        }
     }
 
     #[test]

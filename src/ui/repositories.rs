@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::app::{App, Focus};
+use crate::app::{App, Focus, SectionHeader};
 use crate::ui::{pad_spans, right_align};
 
 pub fn render(frame: &mut Frame, header: Rect, row: Option<Rect>, app: &mut App) {
@@ -30,7 +30,11 @@ pub fn render(frame: &mut Frame, header: Rect, row: Option<Rect>, app: &mut App)
         "1 ",
         Style::default().fg(theme.dim),
     );
-    frame.render_widget(Paragraph::new(Line::from(spans)), header);
+    let mut line = Line::from(spans);
+    if app.hover_section_header == Some(SectionHeader::Repositories) {
+        line = line.style(Style::default().bg(theme.hover));
+    }
+    frame.render_widget(Paragraph::new(line), header);
 
     let Some(row) = row else {
         app.hits.repositories_row = Rect::default();

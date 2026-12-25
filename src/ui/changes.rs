@@ -1,7 +1,7 @@
 //! The left pane: commit input at the top, then staged and working-tree
 //! changes with right-aligned status badges.
 
-use crate::app::{App, ChangeAction, Focus, Group};
+use crate::app::{App, ChangeAction, Focus, Group, SectionHeader};
 use crate::ui::{pad_spans, right_align, span_width, theme::Theme};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -35,7 +35,11 @@ pub fn render_header(frame: &mut Frame, area: Rect, app: &mut App) {
         format!("{} ", app.staged.len() + app.changes.len()),
         Style::default().fg(theme.dim),
     );
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let mut line = Line::from(spans);
+    if app.hover_section_header == Some(SectionHeader::Changes) {
+        line = line.style(Style::default().bg(theme.hover));
+    }
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
