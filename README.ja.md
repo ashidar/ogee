@@ -388,7 +388,16 @@ sidebar_width = 36          # 任意。省略時はレスポンシブ
 show_repositories = true
 show_changes = true
 show_graph = true
+show_explorer = true
+show_source_control = true
+show_search = true
+show_terminal = true
 ```
+
+`show_explorer`、`show_source_control`、`show_search`、`show_terminal` で
+アクティビティバーの各アイコンの表示・非表示を切り替えられます。アクティビティバー
+下端の歯車ボタン、またはパレットの `View: Toggle ... Icon` コマンドからも変更でき、
+4つすべてを非表示にするとバー自体が折りたたまれます。
 
 `watch` はファイルが変わったときにステータスと差分を自動更新します。
 `refresh_debounce_ms` は最後のファイルシステムイベントから更新までの待ち時間です。

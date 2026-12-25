@@ -385,6 +385,56 @@ pub fn find_with_cancel(repo: &Repo, request: &Request, cancel: &AtomicBool) -> 
     Ok(results)
 }
 
+/// Character ranges of every match in `text`, for highlighting a file opened
+/// from the Search activity. The request's case, whole-word and regex options
+/// are honoured so the highlights agree with the sidebar results.
+pub fn match_ranges(text: &str, request: &Request) -> Vec<(usize, usize)> {
+    if request.query.is_empty() {
+        return Vec::new();
+    }
+    let regex = match request_regex(request) {
+        Ok(regex) => regex,
+        Err(_) => return Vec::new(),
+    };
+    let mut line_starts = Vec::new();
+    let mut offset = 0usize;
+    for chunk in text.split_inclusive('\n') {
+        line_starts.push(offset);
+        offset += chunk.chars().count();
+    }
+    let mut total = 0usize;
+    let mut truncated = false;
+    find_in_text_cancellable(
+        text,
+        request,
+        &mut total,
+        &mut truncated,
+        None,
+        regex.as_ref(),
+    )
+    .into_iter()
+    .filter_map(|hit| {
+        let start = line_starts.get(hit.line).copied()? + hit.column;
+        let length = hit.end.saturating_sub(hit.start);
+        (length > 0).then_some((start, start + length))
+    })
+    .collect()
+}
+
+/// Character offset of a zero-based line and character column in `text`.
+/// Lines follow [`str::lines`] (a trailing newline does not add an empty
+/// line), so this matches the offsets used by [`crate::input::Input`].
+pub fn char_offset(text: &str, line: usize, column: usize) -> usize {
+    let mut offset = 0usize;
+    for (index, chunk) in text.split_inclusive('\n').enumerate() {
+        if index == line {
+            return offset + column.min(chunk.chars().count());
+        }
+        offset += chunk.chars().count();
+    }
+    offset
+}
+
 /// Replace every occurrence found by [`find`]. Files listed in `skip` (open
 /// tabs with unsaved changes) are left untouched.
 pub fn replace_all(repo: &Repo, request: &Request, skip: &[String]) -> ReplaceReport {
@@ -1055,6 +1105,35 @@ mod tests {
             .take(hit.end - hit.start)
             .collect();
         assert_eq!(highlighted, "needle");
+    }
+
+    #[test]
+    fn match_ranges_honour_case_word_and_regex_options() {
+        let text = "needle Needle\nscatter cat cat\n";
+        let request = make_request("needle");
+        assert_eq!(match_ranges(text, &request), vec![(0, 6), (7, 13)]);
+        let mut case = make_request("Needle");
+        case.match_case = true;
+        assert_eq!(match_ranges(text, &case), vec![(7, 13)]);
+
+        let mut word = make_request("cat");
+        word.whole_word = true;
+        assert_eq!(match_ranges(text, &word), vec![(22, 25), (26, 29)]);
+
+        let mut regex = make_request("c.t");
+        regex.regex = true;
+        assert_eq!(
+            match_ranges(text, &regex),
+            vec![(15, 18), (22, 25), (26, 29)]
+        );
+    }
+
+    #[test]
+    fn char_offset_follows_lines_and_character_columns() {
+        let text = "one\r\ntwo\nthree";
+        assert_eq!(char_offset(text, 0, 2), 2);
+        assert_eq!(char_offset(text, 1, 0), 5);
+        assert_eq!(char_offset(text, 2, 3), 12);
     }
 
     #[test]

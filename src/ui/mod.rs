@@ -33,7 +33,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{ACTIVITY_WIDTH, Activity, App, TitleAction};
+use crate::app::{Activity, App, TitleAction};
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
@@ -74,16 +74,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.command_bar = command_bar::rect(bar);
 
     app.terminal_width = body.width;
+    let activity_width = app.activity_bar_width();
     let min_sidebar = 24u16
-        .min(body.width.saturating_sub(ACTIVITY_WIDTH + 1 + 24))
+        .min(body.width.saturating_sub(activity_width + 1 + 24))
         .max(1);
     let max_sidebar = body
         .width
-        .saturating_sub(ACTIVITY_WIDTH + 1 + 30)
+        .saturating_sub(activity_width + 1 + 30)
         .min(60)
         .max(min_sidebar);
     let default_sidebar =
-        (u32::from(body.width.saturating_sub(ACTIVITY_WIDTH)) * 32 / 100).clamp(30, 46) as u16;
+        (u32::from(body.width.saturating_sub(activity_width)) * 32 / 100).clamp(30, 46) as u16;
     let sidebar_width = app
         .sidebar_width
         .unwrap_or(default_sidebar)
@@ -93,25 +94,25 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     let activity = Rect {
-        width: ACTIVITY_WIDTH,
+        width: activity_width,
         ..body
     };
     let sidebar = Rect {
-        x: body.x + ACTIVITY_WIDTH,
+        x: body.x + activity_width,
         width: sidebar_width,
         ..body
     };
     let separator = Rect {
-        x: body.x + ACTIVITY_WIDTH + sidebar_width,
+        x: body.x + activity_width + sidebar_width,
         y: body.y,
         width: 1,
         height: body.height,
     };
     let main = Rect {
-        x: body.x + ACTIVITY_WIDTH + sidebar_width + 1,
+        x: body.x + activity_width + sidebar_width + 1,
         width: body
             .width
-            .saturating_sub(ACTIVITY_WIDTH + sidebar_width + 1),
+            .saturating_sub(activity_width + sidebar_width + 1),
         ..body
     };
 
@@ -259,6 +260,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         menu::render(frame, sidebar, app);
         commit::render_options(frame, sidebar, app);
     }
+    activity::render_menu(frame, body, app);
     toast::render(frame, area, app);
     overlay::render(frame, area, app);
     palette::render(frame, body, app);

@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, FileFind, FileTab, Focus};
+use crate::app::{App, FileFind, FileTab, Focus, SearchHighlight};
 use crate::input::{TAB_WIDTH, VisualLine};
 use crate::syntax::{Highlighter, Language, TokenKind};
 use crate::ui::{pad_spans, right_align, theme::Theme};
@@ -67,7 +67,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     offset = offset.min(max_offset);
 
     let find = find_open.then_some(&app.file_find);
-    let rendered = render_lines(file, &lines, offset, height, &theme, find);
+    let highlight = file.search_highlight.as_ref();
+    let rendered = render_lines(file, &lines, offset, height, &theme, find, highlight);
 
     if let Some(tab) = app.tabs.get_mut(index)
         && let Some(file) = tab.file.as_mut()
@@ -154,12 +155,13 @@ fn render_lines(
     height: usize,
     theme: &Theme,
     find: Option<&FileFind>,
+    highlight: Option<&SearchHighlight>,
 ) -> Vec<Line<'static>> {
     let language = Language::from_path(&file.path);
-    let highlight = language != Language::Plain && file.original.len() <= HIGHLIGHT_LIMIT;
+    let syntax_highlight = language != Language::Plain && file.original.len() <= HIGHLIGHT_LIMIT;
 
     let mut source: Vec<Vec<(char, TokenKind)>> = Vec::new();
-    if highlight {
+    if syntax_highlight {
         let text = file.input.text();
         let last_logical = lines
             .iter()
@@ -203,6 +205,7 @@ fn render_lines(
                 let selected = selection.is_some_and(|(start, end)| index >= start && index < end);
                 let match_state = find
                     .and_then(|find| find.match_at(index))
+                    .or_else(|| highlight.and_then(|highlight| highlight.match_at(index)))
                     .map(|current| if current { 2 } else { 1 })
                     .unwrap_or(0);
                 if !run.is_empty()
@@ -241,11 +244,10 @@ fn render_lines(
 fn token_style(theme: &Theme, kind: TokenKind, selected: bool, match_state: u8) -> Style {
     let style = theme.token(kind);
     match match_state {
-        2 => style
-            .fg(theme.selection_text)
-            .bg(theme.accent)
-            .add_modifier(Modifier::BOLD),
-        1 => style.fg(theme.search_match_fg).bg(theme.search_match_bg),
+        // Search hits only change the background; syntax and text colours stay
+        // intact, like an editor's find highlights.
+        2 => style.bg(theme.search_current_bg),
+        1 => style.bg(theme.search_match_bg),
         _ if selected => style.bg(theme.text_selection),
         _ => style,
     }
@@ -419,6 +421,7 @@ mod tests {
             offset: 0,
             selection: None,
             scroll_hold: false,
+            search_highlight: None,
         }
     }
 
@@ -427,7 +430,7 @@ mod tests {
         let file = file("main.rs", "fn main() { let x = 1; }");
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::DARK);
-        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None, None);
         let colours: Vec<Color> = rows[0]
             .spans
             .iter()
@@ -443,7 +446,7 @@ mod tests {
         let (lines, _) = file.input.layout_with_source(8);
         assert!(lines.len() > 1);
         let theme = Theme::for_kind(ThemeKind::DARK);
-        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None, None);
         for row in rows {
             for span in row.spans {
                 if !span.content.trim().is_empty() {
@@ -458,7 +461,7 @@ mod tests {
         let file = file("notes.txt", "fn main");
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::DARK);
-        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None, None);
         assert_eq!(rows[0].spans.len(), 1);
         assert_eq!(rows[0].spans[0].content, "fn main");
         assert_eq!(rows[0].spans[0].style.fg, Some(theme.text));
@@ -510,7 +513,7 @@ mod tests {
 
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::DARK);
-        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None, None);
         let selected = rows
             .iter()
             .flat_map(|row| &row.spans)
@@ -522,13 +525,53 @@ mod tests {
     }
 
     #[test]
+    fn search_highlight_colours_every_hit_and_emphasises_the_current_one() {
+        let mut file = file("notes.txt", "needle one needle two needle");
+        file.search_highlight = Some(SearchHighlight {
+            matches: vec![(0, 6), (11, 17), (22, 28)],
+            current: Some(1),
+        });
+        let (lines, _) = file.input.layout_with_source(80);
+        let theme = Theme::for_kind(ThemeKind::DARK);
+        let rows = render_lines(
+            &file,
+            &lines,
+            0,
+            10,
+            &theme,
+            None,
+            file.search_highlight.as_ref(),
+        );
+        let spans = &rows[0].spans;
+        assert!(
+            spans
+                .iter()
+                .any(|span| span.content == "needle"
+                    && span.style.bg == Some(theme.search_current_bg)),
+            "current hit should use the stronger highlight background"
+        );
+        assert_eq!(
+            spans
+                .iter()
+                .filter(|span| span.style.bg == Some(theme.search_match_bg))
+                .count(),
+            2,
+            "the other hits should use the search highlight colour"
+        );
+        assert!(
+            spans.iter().all(|span| span.style.fg == Some(theme.text)),
+            "search highlights must not recolour the text"
+        );
+    }
+
+    #[test]
     fn tabs_are_drawn_as_the_spaces_they_occupy() {
         // ratatui drops `\t` from spans, so the renderer has to expand it or
         // the indentation disappears from every tab-indented file.
         let file = file("main.go", "\tfn main() {}");
         let (lines, _) = file.input.layout_with_source(80);
         let theme = Theme::for_kind(ThemeKind::DARK);
-        let rows = render_lines(&file, &lines, 0, 10, &theme, None);
+        let rows = render_lines(&file, &lines, 0, 10, &theme, None, None);
         let text: String = rows[0]
             .spans
             .iter()

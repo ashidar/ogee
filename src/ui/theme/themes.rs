@@ -40,7 +40,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(162, 119, 255),
         syntax_link: Color::Rgb(246, 148, 255),
         syntax_code: Color::Rgb(97, 255, 202),
-        match_bg: Color::Rgb(48, 45, 59),
     },
     Palette {
         name: "ayu",
@@ -73,7 +72,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(210, 166, 255),
         syntax_link: Color::Rgb(89, 194, 255),
         syntax_code: Color::Rgb(170, 217, 76),
-        match_bg: Color::Rgb(37, 47, 57),
     },
     Palette {
         name: "carbonfox",
@@ -106,7 +104,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(140, 182, 255),
         syntax_link: Color::Rgb(120, 169, 255),
         syntax_code: Color::Rgb(37, 190, 106),
-        match_bg: Color::Rgb(43, 52, 59),
     },
     Palette {
         name: "catppuccin",
@@ -139,7 +136,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(203, 166, 247),
         syntax_link: Color::Rgb(137, 180, 250),
         syntax_code: Color::Rgb(166, 227, 161),
-        match_bg: Color::Rgb(52, 57, 72),
     },
     Palette {
         name: "catppuccin-frappe",
@@ -172,7 +168,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(202, 158, 230),
         syntax_link: Color::Rgb(141, 164, 226),
         syntax_code: Color::Rgb(166, 209, 137),
-        match_bg: Color::Rgb(71, 75, 91),
     },
     Palette {
         name: "catppuccin-macchiato",
@@ -205,7 +200,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(198, 160, 246),
         syntax_link: Color::Rgb(138, 173, 244),
         syntax_code: Color::Rgb(166, 218, 149),
-        match_bg: Color::Rgb(59, 64, 80),
     },
     Palette {
         name: "cobalt2",
@@ -238,7 +232,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(255, 198, 0),
         syntax_link: Color::Rgb(0, 136, 255),
         syntax_code: Color::Rgb(158, 255, 128),
-        match_bg: Color::Rgb(53, 75, 97),
     },
     Palette {
         name: "cursor",
@@ -271,7 +264,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(170, 160, 250),
         syntax_link: Color::Rgb(130, 210, 206),
         syntax_code: Color::Rgb(227, 148, 220),
-        match_bg: Color::Rgb(48, 53, 54),
     },
     Palette {
         name: "dracula",
@@ -304,7 +296,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(189, 147, 249),
         syntax_link: Color::Rgb(139, 233, 253),
         syntax_code: Color::Rgb(80, 250, 123),
-        match_bg: Color::Rgb(66, 65, 80),
     },
     Palette {
         name: "everforest",
@@ -337,7 +328,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(214, 153, 182),
         syntax_link: Color::Rgb(167, 192, 128),
         syntax_code: Color::Rgb(167, 192, 128),
-        match_bg: Color::Rgb(65, 77, 77),
     },
     Palette {
         name: "flexoki",
@@ -370,7 +360,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(139, 126, 200),
         syntax_link: Color::Rgb(67, 133, 190),
         syntax_code: Color::Rgb(58, 169, 159),
-        match_bg: Color::Rgb(57, 44, 38),
     },
     Palette {
         name: "github",
@@ -403,7 +392,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(88, 166, 255),
         syntax_link: Color::Rgb(88, 166, 255),
         syntax_code: Color::Rgb(255, 123, 114),
-        match_bg: Color::Rgb(40, 48, 60),
     },
     Palette {
         name: "gruvbox",
@@ -436,7 +424,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(131, 165, 152),
         syntax_link: Color::Rgb(142, 192, 124),
         syntax_code: Color::Rgb(250, 189, 47),
-        match_bg: Color::Rgb(62, 65, 63),
     },
     Palette {
         name: "kanagawa",
@@ -469,7 +456,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(149, 127, 184),
         syntax_link: Color::Rgb(126, 156, 216),
         syntax_code: Color::Rgb(152, 187, 108),
-        match_bg: Color::Rgb(55, 57, 68),
     },
     Palette {
         name: "lucent-orng",
@@ -502,7 +488,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(236, 91, 43),
         syntax_link: Color::Rgb(236, 91, 43),
         syntax_code: Color::Rgb(107, 161, 230),
-        match_bg: Color::Rgb(59, 38, 31),
     },
     Palette {
         name: "material",
@@ -535,7 +520,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(130, 170, 255),
         syntax_link: Color::Rgb(137, 221, 255),
         syntax_code: Color::Rgb(195, 232, 141),
-        match_bg: Color::Rgb(61, 73, 83),
     },
     Palette {
         name: "matrix",
@@ -568,7 +552,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(0, 239, 255),
         syntax_link: Color::Rgb(48, 179, 255),
         syntax_code: Color::Rgb(28, 194, 75),
-        match_bg: Color::Rgb(32, 50, 34),
     },
     Palette {
         name: "mercury",
@@ -601,7 +584,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(255, 255, 255),
         syntax_link: Color::Rgb(141, 164, 245),
         syntax_code: Color::Rgb(119, 197, 153),
-        match_bg: Color::Rgb(49, 51, 64),
     },
     Palette {
         name: "monokai",
@@ -634,7 +616,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(249, 38, 114),
         syntax_link: Color::Rgb(102, 217, 239),
         syntax_code: Color::Rgb(166, 226, 46),
-        match_bg: Color::Rgb(56, 66, 60),
     },
     Palette {
         name: "nightowl",
@@ -667,7 +648,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(130, 170, 255),
         syntax_link: Color::Rgb(127, 219, 202),
         syntax_code: Color::Rgb(197, 228, 120),
-        match_bg: Color::Rgb(38, 50, 67),
     },
     Palette {
         name: "nord",
@@ -700,7 +680,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(136, 192, 208),
         syntax_link: Color::Rgb(129, 161, 193),
         syntax_code: Color::Rgb(163, 190, 140),
-        match_bg: Color::Rgb(67, 76, 84),
     },
     Palette {
         name: "one-dark",
@@ -733,7 +712,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(198, 120, 221),
         syntax_link: Color::Rgb(97, 175, 239),
         syntax_code: Color::Rgb(152, 195, 121),
-        match_bg: Color::Rgb(61, 68, 78),
     },
     Palette {
         name: "opencode",
@@ -766,7 +744,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(157, 124, 216),
         syntax_link: Color::Rgb(250, 178, 131),
         syntax_code: Color::Rgb(127, 216, 143),
-        match_bg: Color::Rgb(35, 52, 75),
     },
     Palette {
         name: "opencode-classic",
@@ -799,7 +776,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(157, 124, 216),
         syntax_link: Color::Rgb(250, 178, 131),
         syntax_code: Color::Rgb(127, 216, 143),
-        match_bg: Color::Rgb(250, 178, 131),
     },
     Palette {
         name: "orng",
@@ -832,7 +808,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(236, 91, 43),
         syntax_link: Color::Rgb(236, 91, 43),
         syntax_code: Color::Rgb(107, 161, 230),
-        match_bg: Color::Rgb(58, 40, 35),
     },
     Palette {
         name: "osaka-jade",
@@ -865,7 +840,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(45, 213, 183),
         syntax_link: Color::Rgb(140, 211, 203),
         syntax_code: Color::Rgb(99, 176, 122),
-        match_bg: Color::Rgb(40, 56, 51),
     },
     Palette {
         name: "palenight",
@@ -898,7 +872,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(199, 146, 234),
         syntax_link: Color::Rgb(130, 170, 255),
         syntax_code: Color::Rgb(195, 232, 141),
-        match_bg: Color::Rgb(61, 67, 83),
     },
     Palette {
         name: "rosepine",
@@ -931,7 +904,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(196, 167, 231),
         syntax_link: Color::Rgb(156, 207, 216),
         syntax_code: Color::Rgb(49, 116, 143),
-        match_bg: Color::Rgb(45, 53, 61),
     },
     Palette {
         name: "solarized",
@@ -964,7 +936,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(38, 139, 210),
         syntax_link: Color::Rgb(42, 161, 152),
         syntax_code: Color::Rgb(133, 153, 0),
-        match_bg: Color::Rgb(35, 62, 75),
     },
     Palette {
         name: "synthwave84",
@@ -997,7 +968,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(255, 126, 219),
         syntax_link: Color::Rgb(54, 249, 246),
         syntax_code: Color::Rgb(114, 241, 184),
-        match_bg: Color::Rgb(48, 63, 77),
     },
     Palette {
         name: "tokyonight",
@@ -1030,7 +1000,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(192, 153, 255),
         syntax_link: Color::Rgb(130, 170, 255),
         syntax_code: Color::Rgb(195, 232, 141),
-        match_bg: Color::Rgb(50, 54, 68),
     },
     Palette {
         name: "vercel",
@@ -1063,7 +1032,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(191, 122, 240),
         syntax_link: Color::Rgb(82, 168, 255),
         syntax_code: Color::Rgb(99, 196, 109),
-        match_bg: Color::Rgb(10, 23, 42),
     },
     Palette {
         name: "vesper",
@@ -1096,7 +1064,6 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(255, 199, 153),
         syntax_link: Color::Rgb(255, 199, 153),
         syntax_code: Color::Rgb(160, 160, 160),
-        match_bg: Color::Rgb(52, 46, 42),
     },
     Palette {
         name: "zenburn",
@@ -1129,6 +1096,5 @@ pub(crate) const PALETTES: &[Palette] = &[
         syntax_heading: Color::Rgb(240, 223, 175),
         syntax_link: Color::Rgb(140, 208, 211),
         syntax_code: Color::Rgb(127, 159, 127),
-        match_bg: Color::Rgb(82, 86, 87),
     },
 ];

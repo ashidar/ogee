@@ -192,6 +192,39 @@ pub struct FileTab {
     /// Set while the mouse wheel has scrolled the text, so the caret does not
     /// pull the view back until the next edit.
     pub scroll_hold: bool,
+    /// Occurrences of the project-wide search query in this file, shown while
+    /// the file is opened from the Search activity.
+    pub search_highlight: Option<SearchHighlight>,
+}
+
+/// Highlight ranges carried by a file opened from the project-wide search.
+#[derive(Debug, Clone, Default)]
+pub struct SearchHighlight {
+    /// Character ranges in the editor buffer, in order.
+    pub matches: Vec<(usize, usize)>,
+    /// Index into [`SearchHighlight::matches`] of the hit that was opened.
+    pub current: Option<usize>,
+}
+
+impl SearchHighlight {
+    pub fn match_at(&self, offset: usize) -> Option<bool> {
+        match_at_offset(&self.matches, self.current, offset)
+    }
+}
+
+fn match_at_offset(
+    matches: &[(usize, usize)],
+    current: Option<usize>,
+    offset: usize,
+) -> Option<bool> {
+    if matches.is_empty() {
+        return None;
+    }
+    let position = matches
+        .partition_point(|(start, _)| *start <= offset)
+        .checked_sub(1)?;
+    let (start, end) = matches[position];
+    (offset >= start && offset < end).then_some(current == Some(position))
 }
 
 impl FileTab {
@@ -234,15 +267,7 @@ impl FileFind {
 
     /// Whether `offset` is inside a match, and whether it is the current one.
     pub fn match_at(&self, offset: usize) -> Option<bool> {
-        if self.matches.is_empty() {
-            return None;
-        }
-        let position = self
-            .matches
-            .partition_point(|(start, _)| *start <= offset)
-            .checked_sub(1)?;
-        let (start, end) = self.matches[position];
-        (offset >= start && offset < end).then_some(self.current == Some(position))
+        match_at_offset(&self.matches, self.current, offset)
     }
 }
 
@@ -440,6 +465,8 @@ pub struct HitAreas {
     pub activity_search: Rect,
     pub activity_git: Rect,
     pub activity_terminal: Rect,
+    pub activity_menu_button: Rect,
+    pub activity_menu_items: Vec<(Rect, usize)>,
     pub terminal: Rect,
     pub explorer_rows: Vec<(Rect, usize)>,
     pub search_query: Rect,
@@ -551,6 +578,8 @@ pub struct App {
     pub hover_item: Option<usize>,
     pub hover_change_action: Option<(usize, ChangeAction)>,
     pub hover_activity: Option<Activity>,
+    pub hover_activity_menu_button: bool,
+    pub hover_activity_menu: Option<usize>,
     pub hover_explorer: Option<usize>,
     pub hover_search_row: Option<usize>,
     pub hover_search_button: Option<SearchButton>,
@@ -592,6 +621,8 @@ pub struct App {
     pub menu_open: bool,
     pub menu_cursor: usize,
     pub hover_menu: Option<usize>,
+    pub activity_menu_open: bool,
+    pub activity_menu_cursor: usize,
     pub hover_explorer_action: Option<(usize, ExplorerAction)>,
     pub rename: Option<RenamePrompt>,
     pub hover_title: Option<TitleAction>,
@@ -633,6 +664,17 @@ impl App {
         let repos_visible = config.show_repositories;
         let changes_visible = config.show_changes;
         let graph_visible = config.show_graph;
+        let activity = if config.show_explorer {
+            Activity::Files
+        } else if config.show_source_control {
+            Activity::Git
+        } else if config.show_search {
+            Activity::Search
+        } else if config.show_terminal {
+            Activity::Terminal
+        } else {
+            Activity::Files
+        };
         let mut app = Self {
             status,
             sync: None,
@@ -644,7 +686,7 @@ impl App {
             items: Vec::new(),
             cursor: 0,
             focus: Focus::Changes,
-            activity: Activity::Files,
+            activity,
             explorer,
             search: Search::default(),
             terminal: None,
@@ -693,6 +735,8 @@ impl App {
             hover_item: None,
             hover_change_action: None,
             hover_activity: None,
+            hover_activity_menu_button: false,
+            hover_activity_menu: None,
             hover_explorer: None,
             hover_search_row: None,
             hover_search_button: None,
@@ -725,6 +769,8 @@ impl App {
             menu_open: false,
             menu_cursor: 0,
             hover_menu: None,
+            activity_menu_open: false,
+            activity_menu_cursor: 0,
             hover_explorer_action: None,
             rename: None,
             hover_title: None,
@@ -746,6 +792,9 @@ impl App {
             repo,
             config,
         };
+        if app.activity == Activity::Terminal {
+            app.ensure_terminal();
+        }
         app.rebuild_lists();
         if app.config.watch {
             match FsWatcher::new(app.repo.root(), app.repo.git_dir()) {
@@ -1020,6 +1069,7 @@ impl App {
             offset: 0,
             selection: None,
             scroll_hold: false,
+            search_highlight: None,
         });
         self.tabs.push(tab);
         let index = self.tabs.len() - 1;
@@ -1737,6 +1787,47 @@ impl App {
         }
     }
 
+    pub fn activity_visible(&self, activity: Activity) -> bool {
+        match activity {
+            Activity::Files => self.config.show_explorer,
+            Activity::Git => self.config.show_source_control,
+            Activity::Search => self.config.show_search,
+            Activity::Terminal => self.config.show_terminal,
+        }
+    }
+
+    /// Width reserved for the activity bar. When every icon is hidden the bar
+    /// collapses so the sidebar and editor get the space back.
+    pub fn activity_bar_width(&self) -> u16 {
+        if self.activity_visible(Activity::Files)
+            || self.activity_visible(Activity::Git)
+            || self.activity_visible(Activity::Search)
+            || self.activity_visible(Activity::Terminal)
+        {
+            ACTIVITY_WIDTH
+        } else {
+            0
+        }
+    }
+
+    fn toggle_activity_visibility(&mut self, index: usize) {
+        match index {
+            0 => self.config.show_explorer = !self.config.show_explorer,
+            1 => self.config.show_source_control = !self.config.show_source_control,
+            2 => self.config.show_search = !self.config.show_search,
+            3 => self.config.show_terminal = !self.config.show_terminal,
+            _ => return,
+        }
+    }
+
+    fn toggle_activity_icon(&mut self, index: usize) {
+        if index >= 4 {
+            return;
+        }
+        self.toggle_activity_visibility(index);
+        self.persist_config();
+    }
+
     fn set_activity(&mut self, activity: Activity) {
         if activity == Activity::Terminal && self.activity != Activity::Terminal {
             self.terminal_return = self.activity;
@@ -1747,6 +1838,7 @@ impl App {
         self.editing = false;
         self.file_editing = false;
         self.menu_open = false;
+        self.activity_menu_open = false;
         self.commit_options_open = false;
         self.search_menu_open = false;
         self.overlay = None;
@@ -2486,6 +2578,7 @@ impl App {
                 let path = result.path.clone();
                 let line = hit.line;
                 let column = hit.column;
+                let request = self.search.request();
                 self.open_file_tab(&path);
                 if self.active_file_tab().is_none() {
                     return;
@@ -2493,6 +2586,18 @@ impl App {
                 if let Some(tab_index) = self.active_tab
                     && let Some(file_tab) = self.tabs[tab_index].file.as_mut()
                 {
+                    let text = file_tab.input.text();
+                    let matches = crate::search::match_ranges(&text, &request);
+                    let target = crate::search::char_offset(&text, line, column);
+                    let current = matches
+                        .iter()
+                        .position(|(start, _)| *start == target)
+                        .or_else(|| {
+                            matches
+                                .iter()
+                                .position(|(start, end)| target >= *start && target < *end)
+                        });
+                    file_tab.search_highlight = Some(SearchHighlight { matches, current });
                     file_tab.input.goto_line(line);
                     for _ in 0..column {
                         file_tab.input.right();
@@ -2682,6 +2787,7 @@ impl App {
         }
         if edited {
             file.dirty = file.input.text() != file.original;
+            file.search_highlight = None;
         }
         Ok(())
     }
@@ -2690,6 +2796,8 @@ impl App {
         self.hover_item = None;
         self.hover_change_action = None;
         self.hover_activity = None;
+        self.hover_activity_menu_button = false;
+        self.hover_activity_menu = None;
         self.hover_explorer = None;
         self.hover_search_row = None;
         self.hover_search_button = None;
@@ -2715,6 +2823,29 @@ impl App {
         if self.rename.is_some() {
             self.handle_rename_key(key);
             return Ok(());
+        }
+
+        if self.activity_menu_open {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.activity_menu_open = false;
+                    return Ok(());
+                }
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.activity_menu_cursor = (self.activity_menu_cursor + 1) % 4;
+                    return Ok(());
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.activity_menu_cursor = (self.activity_menu_cursor + 3) % 4;
+                    return Ok(());
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    let cursor = self.activity_menu_cursor;
+                    self.toggle_activity_icon(cursor);
+                    return Ok(());
+                }
+                _ => self.activity_menu_open = false,
+            }
         }
 
         if self.confirm.is_none() && self.overlay.is_none() && self.activity == Activity::Terminal {
@@ -4008,8 +4139,12 @@ impl App {
                 if self.hits.sidebar_divider.contains(position) {
                     self.resizing_sidebar = true;
                     self.resizing_diff = false;
-                    self.sidebar_width =
-                        Some(self.hits.sidebar_divider.x.saturating_sub(ACTIVITY_WIDTH));
+                    self.sidebar_width = Some(
+                        self.hits
+                            .sidebar_divider
+                            .x
+                            .saturating_sub(self.activity_bar_width()),
+                    );
                     return;
                 }
                 if self.hits.diff_divider.contains(position) {
@@ -4031,12 +4166,13 @@ impl App {
                     self.resize_diff_split(mouse.column);
                     self.hover_diff_divider = true;
                 } else if self.resizing_sidebar {
+                    let bar_width = self.activity_bar_width();
                     let available = self
                         .terminal_width
-                        .saturating_sub(ACTIVITY_WIDTH)
+                        .saturating_sub(bar_width)
                         .saturating_sub(1);
                     let max = available.saturating_sub(30).clamp(24, 60);
-                    let width = mouse.column.saturating_sub(ACTIVITY_WIDTH).clamp(24, max);
+                    let width = mouse.column.saturating_sub(bar_width).clamp(24, max);
                     self.sidebar_width = Some(width);
                     self.hover_divider = true;
                 } else if self.selecting_file {
@@ -4120,6 +4256,7 @@ impl App {
         }
         self.overlay = None;
         self.menu_open = false;
+        self.activity_menu_open = false;
         self.confirm = None;
         self.commit_options_open = false;
         self.palette = Some(match mode {
@@ -4362,6 +4499,10 @@ impl App {
             CommandId::ToggleRepositories => self.toggle_section(0),
             CommandId::ToggleChanges => self.toggle_section(1),
             CommandId::ToggleGraph => self.toggle_section(2),
+            CommandId::ToggleExplorerIcon => self.toggle_activity_icon(0),
+            CommandId::ToggleSourceControlIcon => self.toggle_activity_icon(1),
+            CommandId::ToggleSearchIcon => self.toggle_activity_icon(2),
+            CommandId::ToggleTerminalIcon => self.toggle_activity_icon(3),
             CommandId::StageAll => self.stage_all_changes(),
             CommandId::UnstageAll => self.unstage_all_changes(),
             CommandId::DiscardFile => self.on_discard(),
@@ -4528,6 +4669,13 @@ impl App {
         } else {
             None
         };
+        self.hover_activity_menu_button = self.hits.activity_menu_button.contains(position);
+        self.hover_activity_menu = self
+            .hits
+            .activity_menu_items
+            .iter()
+            .find(|(rect, _)| rect.contains(position))
+            .map(|(_, index)| *index);
         self.hover_search_row = self
             .hits
             .search_rows
@@ -4693,6 +4841,25 @@ impl App {
     fn on_click(&mut self, column: u16, row: u16) {
         let position = Position::new(column, row);
         self.update_hover(column, row);
+
+        if self.hits.activity_menu_button.contains(position) {
+            self.activity_menu_open = !self.activity_menu_open;
+            self.activity_menu_cursor = 0;
+            self.editing = false;
+            return;
+        }
+        if self.activity_menu_open {
+            if let Some((_, index)) = self
+                .hits
+                .activity_menu_items
+                .iter()
+                .find(|(rect, _)| rect.contains(position))
+            {
+                self.toggle_activity_icon(*index);
+                return;
+            }
+            self.activity_menu_open = false;
+        }
 
         // The command bar opens the file picker; typing `>` switches to the
         // command list.
@@ -5132,6 +5299,8 @@ impl App {
         self.hover_item = None;
         self.hover_change_action = None;
         self.hover_activity = None;
+        self.hover_activity_menu_button = false;
+        self.hover_activity_menu = None;
         self.hover_explorer = None;
         self.hover_search_row = None;
         self.hover_search_button = None;
@@ -5990,7 +6159,9 @@ mod tests {
         assert!(screen.contains("1 / 1"), "match count missing:\n{screen}");
         let highlighted = (0..buffer.area.height)
             .flat_map(|y| (0..buffer.area.width).map(move |x| (x, y)))
-            .any(|(x, y)| buffer[(x, y)].symbol() == "t" && buffer[(x, y)].bg == app.theme.accent);
+            .any(|(x, y)| {
+                buffer[(x, y)].symbol() == "t" && buffer[(x, y)].bg == app.theme.search_current_bg
+            });
         assert!(highlighted, "current match not highlighted:\n{screen}");
     }
 
@@ -6038,6 +6209,121 @@ mod tests {
         assert_eq!(file.input.cursor_position(), (1, 8));
         assert_eq!(app.focus, Focus::Diff);
         assert!(app.file_editing);
+        let highlight = file.search_highlight.as_ref().expect("highlight");
+        assert_eq!(highlight.matches.len(), 1);
+        assert_eq!(highlight.current, Some(0));
+    }
+
+    #[test]
+    fn opening_a_search_hit_highlights_all_hits_and_honours_search_options() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("a.txt"),
+            "Needle needle\nlet needle = needle;\n",
+        )
+        .expect("file");
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Search);
+        app.search.query.set("Needle");
+        app.search.match_case = true;
+        app.search_sync();
+        assert_eq!(app.search.total, 1);
+
+        app.search.selected = 1;
+        app.activate_search_row();
+        let file = app.active_file_tab().expect("open file");
+        let highlight = file.search_highlight.as_ref().expect("highlight");
+        assert_eq!(highlight.matches, vec![(0, 6)]);
+        assert_eq!(highlight.current, Some(0));
+
+        // Case-insensitive search highlights every occurrence and follows the
+        // opened result row.
+        app.search.match_case = false;
+        app.search_sync();
+        assert_eq!(app.search.total, 4);
+        app.search.selected = 3; // third match in the file
+        app.activate_search_row();
+        let file = app.active_file_tab().expect("open file");
+        let highlight = file.search_highlight.as_ref().expect("highlight");
+        assert_eq!(highlight.matches.len(), 4);
+        assert_eq!(highlight.current, Some(2));
+    }
+
+    #[test]
+    fn editing_a_file_clears_the_search_highlight() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "needle\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.set_activity(Activity::Search);
+        app.search.query.set("needle");
+        app.search_sync();
+        app.search.selected = 1;
+        app.search.field = None;
+        app.activate_search_row();
+        assert!(app.active_file_tab().unwrap().search_highlight.is_some());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE))
+            .expect("key");
+        assert!(app.active_file_tab().unwrap().search_highlight.is_none());
+    }
+
+    #[test]
+    fn hidden_activity_icons_are_not_drawn_and_the_bar_collapses_when_empty() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.config.show_search = false;
+        app.config.show_terminal = false;
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("terminal");
+        terminal
+            .draw(|frame| ui::draw(frame, &mut app))
+            .expect("draw");
+        assert!(app.hits.activity_files.width > 0);
+        assert!(app.hits.activity_git.width > 0);
+        assert_eq!(app.hits.activity_search.width, 0);
+        assert_eq!(app.hits.activity_terminal.width, 0);
+        assert!(app.hits.activity_menu_button.width > 0);
+        assert_eq!(
+            app.hits.activity_menu_button.height,
+            app.hits.activity_files.height
+        );
+
+        app.config.show_explorer = false;
+        app.config.show_source_control = false;
+        assert_eq!(app.activity_bar_width(), 0);
+        terminal
+            .draw(|frame| ui::draw(frame, &mut app))
+            .expect("draw");
+        assert_eq!(app.hits.activity_files.width, 0);
+        assert_eq!(app.hits.activity_git.width, 0);
+        assert_eq!(app.hits.activity_menu_button.width, 0);
+    }
+
+    #[test]
+    fn activity_menu_lists_four_icons_and_toggles_visibility() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.activity_menu_open = true;
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("terminal");
+        terminal
+            .draw(|frame| ui::draw(frame, &mut app))
+            .expect("draw");
+        assert_eq!(app.hits.activity_menu_items.len(), 4);
+
+        app.toggle_activity_visibility(0);
+        assert!(!app.config.show_explorer);
+        app.toggle_activity_visibility(0);
+        assert!(app.config.show_explorer);
+        assert!(app.command_available(crate::command::CommandId::ToggleExplorerIcon));
+        assert!(app.command_available(crate::command::CommandId::ToggleTerminalIcon));
     }
 
     #[test]

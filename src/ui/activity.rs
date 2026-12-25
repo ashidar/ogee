@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 
 use crate::app::{Activity, App};
 use crate::config::IconStyle;
@@ -15,11 +15,13 @@ pub const ICON_FILES_NERD: &str = "\u{f0c5}";
 pub const ICON_SEARCH_NERD: &str = "\u{f002}";
 pub const ICON_GIT_NERD: &str = "\u{f126}";
 pub const ICON_TERMINAL_NERD: &str = "\u{f489}";
+pub const ICON_SETTINGS_NERD: &str = "\u{f013}";
 /// Fallbacks for terminals without a patched font.
 pub const ICON_FILES_UNICODE: &str = "▤";
 pub const ICON_SEARCH_UNICODE: &str = "⌕";
 pub const ICON_GIT_UNICODE: &str = "⑂";
 pub const ICON_TERMINAL_UNICODE: &str = "❯";
+pub const ICON_SETTINGS_UNICODE: &str = "⚙";
 
 pub fn files_icon(style: IconStyle) -> &'static str {
     match style {
@@ -46,6 +48,13 @@ pub fn terminal_icon(style: IconStyle) -> &'static str {
     match style {
         IconStyle::Nerd => ICON_TERMINAL_NERD,
         IconStyle::Unicode => ICON_TERMINAL_UNICODE,
+    }
+}
+
+pub fn settings_icon(style: IconStyle) -> &'static str {
+    match style {
+        IconStyle::Nerd => ICON_SETTINGS_NERD,
+        IconStyle::Unicode => ICON_SETTINGS_UNICODE,
     }
 }
 
@@ -103,14 +112,19 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     let content_width = area.width.saturating_sub(1).max(1);
 
     let entries = icon_set(app.config.icons);
-    let cell_height = 3u16.min(area.height);
+    let settings_height = 3u16.min(area.height);
+    let icons_bottom = area.y + area.height - settings_height;
+    let cell_height = 3u16;
     let mut y = area.y;
 
     for (activity, icon) in entries {
-        if y >= area.y + area.height {
+        if !app.activity_visible(activity) || y >= icons_bottom {
+            continue;
+        }
+        let height = cell_height.min(icons_bottom - y);
+        if height == 0 {
             break;
         }
-        let height = cell_height.min(area.y + area.height - y);
         let rect = Rect {
             x: area.x,
             y,
@@ -180,6 +194,125 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         }
         y += height;
     }
+
+    // The settings button at the bottom of the bar toggles icon visibility and
+    // uses the same cell height as the activity icons above it.
+    let button_rect = Rect {
+        x: area.x,
+        y: area.y + area.height - settings_height,
+        width: content_width,
+        height: settings_height,
+    };
+    let menu_open = app.activity_menu_open;
+    let button_hovered = app.hover_activity_menu_button;
+    if menu_open || button_hovered {
+        let background = if menu_open {
+            theme.inactive_selection
+        } else {
+            theme.hover
+        };
+        frame.render_widget(
+            Block::default().style(Style::default().bg(background)),
+            button_rect,
+        );
+    }
+    let button_color = if menu_open {
+        theme.accent
+    } else if button_hovered {
+        theme.text
+    } else {
+        theme.dim
+    };
+    let button_icon_area = Rect {
+        x: area.x,
+        y: button_rect.y + button_rect.height / 2,
+        width: content_width,
+        height: 1,
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            settings_icon(app.config.icons),
+            Style::default().fg(button_color),
+        )))
+        .alignment(Alignment::Center),
+        button_icon_area,
+    );
+    app.hits.activity_menu_button = button_rect;
+}
+
+pub const ACTIVITY_MENU_ITEMS: [&str; 4] = ["Explorer", "Source Control", "Search", "Terminal"];
+
+/// The activity-bar checklist opened from the bottom button.
+pub fn render_menu(frame: &mut Frame, area: Rect, app: &mut App) {
+    app.hits.activity_menu_items.clear();
+    if !app.activity_menu_open {
+        return;
+    }
+
+    let theme = app.theme.clone();
+    let bar_width = app.activity_bar_width();
+    let width = 26u16.min(area.width.saturating_sub(bar_width));
+    let height = ACTIVITY_MENU_ITEMS.len() as u16 + 2;
+    if width < 12 || area.height < height {
+        return;
+    }
+    let x = (area.x + bar_width).min(area.right().saturating_sub(width));
+    let y = area.y + area.height.saturating_sub(height);
+    let menu_area = Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, menu_area);
+
+    let block = Block::bordered()
+        .border_style(Style::default().fg(theme.accent))
+        .style(Style::default().bg(theme.editor_bg));
+    let inner = block.inner(menu_area);
+    frame.render_widget(block, menu_area);
+
+    for (index, item) in ACTIVITY_MENU_ITEMS.iter().enumerate() {
+        if index as u16 >= inner.height {
+            break;
+        }
+        let row = Rect {
+            x: inner.x,
+            y: inner.y + index as u16,
+            width: inner.width,
+            height: 1,
+        };
+        let checked = match index {
+            0 => app.config.show_explorer,
+            1 => app.config.show_source_control,
+            2 => app.config.show_search,
+            3 => app.config.show_terminal,
+            _ => false,
+        };
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(
+                if checked { "✓" } else { " " },
+                Style::default().fg(theme.accent),
+            ),
+            Span::raw(" "),
+            Span::styled(*item, Style::default().fg(theme.text)),
+        ];
+        crate::ui::pad_spans(&mut spans, row.width as usize, Style::default());
+
+        let mut line = Line::from(spans);
+        if index == app.activity_menu_cursor {
+            line = line.style(
+                Style::default()
+                    .bg(theme.selection)
+                    .fg(theme.selection_text),
+            );
+        } else if app.hover_activity_menu == Some(index) {
+            line = line.style(Style::default().bg(theme.hover));
+        }
+        frame.render_widget(Paragraph::new(line), row);
+        app.hits.activity_menu_items.push((row, index));
+    }
 }
 
 #[cfg(test)]
@@ -210,6 +343,16 @@ mod tests {
         for (_, icon) in icons {
             assert_eq!(unicode_width::UnicodeWidthStr::width(icon), 1);
         }
+    }
+
+    #[test]
+    fn settings_button_uses_a_gear_for_both_icon_styles() {
+        assert_eq!(settings_icon(IconStyle::Nerd), "\u{f013}");
+        assert_eq!(settings_icon(IconStyle::Unicode), "⚙");
+        assert_eq!(
+            unicode_width::UnicodeWidthStr::width(settings_icon(IconStyle::Unicode)),
+            1
+        );
     }
 
     #[test]

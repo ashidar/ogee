@@ -36,6 +36,11 @@ pub struct Config {
     pub show_repositories: bool,
     pub show_changes: bool,
     pub show_graph: bool,
+    /// Activity bar icon visibility.
+    pub show_explorer: bool,
+    pub show_source_control: bool,
+    pub show_search: bool,
+    pub show_terminal: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -125,6 +130,10 @@ impl Default for Config {
             show_repositories: true,
             show_changes: true,
             show_graph: true,
+            show_explorer: true,
+            show_source_control: true,
+            show_search: true,
+            show_terminal: true,
         }
     }
 }
@@ -250,5 +259,20 @@ mod tests {
         assert_eq!(config.icons, IconStyle::Nerd);
         let config: Config = toml::from_str("icons = \"unicode\"").expect("config");
         assert_eq!(config.icons, IconStyle::Unicode);
+    }
+
+    #[test]
+    fn activity_bar_icons_are_visible_by_default_and_can_be_hidden() {
+        let config: Config = toml::from_str("watch = false").expect("config");
+        assert!(config.show_explorer);
+        assert!(config.show_source_control);
+        assert!(config.show_search);
+        assert!(config.show_terminal);
+        let config: Config =
+            toml::from_str("show_explorer = false\nshow_terminal = false").expect("config");
+        assert!(!config.show_explorer);
+        assert!(config.show_source_control);
+        assert!(config.show_search);
+        assert!(!config.show_terminal);
     }
 }

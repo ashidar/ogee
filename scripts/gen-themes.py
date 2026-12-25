@@ -199,14 +199,6 @@ def palette(theme):
         "syntax_heading": pick(doc, hues, "markdown.heading", "syntax.keyword"),
         "syntax_link": pick(doc, hues, "markdown.link", "hue.interactive.400", fallback=accent),
         "syntax_code": pick(doc, hues, "markdown.code", "syntax.string"),
-        "match_bg": pick(
-            doc,
-            hues,
-            "background.action.primary.$focused",
-            "background.action.primary.$hovered",
-            "hue.accent.400",
-            fallback=accent,
-        ),
     }
 
 
@@ -241,7 +233,6 @@ FIELDS = [
     "syntax_heading",
     "syntax_link",
     "syntax_code",
-    "match_bg",
 ]
 
 

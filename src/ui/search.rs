@@ -860,9 +860,7 @@ fn push_snippet(
         .position(|ch| !ch.is_whitespace())
         .unwrap_or(chars.len());
     let from = trim.min(start);
-    let highlight = Style::default()
-        .fg(theme.search_match_fg)
-        .bg(theme.search_match_bg);
+    let highlight = Style::default().fg(theme.text).bg(theme.search_match_bg);
     let normal = Style::default().fg(theme.text);
 
     let mut used = 0usize;

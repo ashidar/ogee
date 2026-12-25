@@ -47,7 +47,6 @@ pub(crate) struct Palette {
     pub syntax_heading: Color,
     pub syntax_link: Color,
     pub syntax_code: Color,
-    pub match_bg: Color,
 }
 
 #[derive(Debug, Clone)]
@@ -93,7 +92,25 @@ pub struct Theme {
     pub syntax_link: Color,
     pub syntax_code: Color,
     pub search_match_bg: Color,
-    pub search_match_fg: Color,
+    pub search_current_bg: Color,
+}
+
+fn color_luminance(color: Color) -> Option<f32> {
+    let Color::Rgb(r, g, b) = color else {
+        return None;
+    };
+    Some(0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b))
+}
+
+/// Mix `overlay` into `base` by `amount` (0.0 keeps `base`, 1.0 is all overlay).
+fn blend(base: Color, overlay: Color, amount: f32) -> Color {
+    let (Color::Rgb(br, bg, bb), Color::Rgb(or, og, ob)) = (base, overlay) else {
+        return base;
+    };
+    let mix = |base: u8, overlay: u8| -> u8 {
+        (f32::from(base) * (1.0 - amount) + f32::from(overlay) * amount).round() as u8
+    };
+    Color::Rgb(mix(br, or), mix(bg, og), mix(bb, ob))
 }
 
 impl Theme {
@@ -164,8 +181,10 @@ impl Theme {
             syntax_heading: palette.syntax_heading,
             syntax_link: palette.syntax_link,
             syntax_code: palette.syntax_code,
-            search_match_bg: palette.match_bg,
-            search_match_fg: palette.background,
+            // Tint the background instead of recolouring the text, so syntax
+            // colours stay intact like an editor's find highlights.
+            search_match_bg: blend(palette.background, palette.warning, 0.25),
+            search_current_bg: blend(palette.background, palette.accent, 0.48),
         }
     }
 
@@ -214,7 +233,7 @@ impl Theme {
             syntax_link: Color::Rgb(95, 179, 161),
             syntax_code: Color::Rgb(168, 201, 154),
             search_match_bg: Color::Rgb(90, 74, 30),
-            search_match_fg: Color::Rgb(244, 241, 232),
+            search_current_bg: Color::Rgb(50, 90, 85),
         }
     }
 
@@ -262,7 +281,7 @@ impl Theme {
             syntax_link: Color::Rgb(32, 92, 138),
             syntax_code: Color::Rgb(138, 90, 0),
             search_match_bg: Color::Rgb(241, 217, 138),
-            search_match_fg: Color::Rgb(13, 17, 23),
+            search_current_bg: Color::Rgb(167, 194, 184),
         }
     }
 
@@ -309,7 +328,7 @@ impl Theme {
             syntax_link: Color::Rgb(89, 161, 212),
             syntax_code: Color::Rgb(215, 186, 125),
             search_match_bg: Color::Rgb(97, 78, 0),
-            search_match_fg: Color::Rgb(255, 255, 255),
+            search_current_bg: Color::Rgb(18, 67, 100),
         }
     }
 
@@ -355,18 +374,14 @@ impl Theme {
             syntax_heading: Color::LightBlue,
             syntax_link: Color::Blue,
             syntax_code: Color::LightYellow,
-            search_match_bg: Color::Yellow,
-            search_match_fg: Color::Black,
+            search_match_bg: Color::Indexed(58),
+            search_current_bg: Color::Indexed(24),
         }
     }
 
     /// Whether the theme paints a light background.
     pub fn is_light(&self) -> bool {
-        let Color::Rgb(r, g, b) = self.editor_bg else {
-            return false;
-        };
-        let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
-        luminance > 140.0
+        color_luminance(self.editor_bg).is_some_and(|luminance| luminance > 140.0)
     }
 
     /// Adjust a decorative colour, such as a file-type icon, so it stays
@@ -501,6 +516,25 @@ mod tests {
             let theme = Theme::for_name(name);
             assert_ne!(theme.text, theme.editor_bg, "{name} has no text contrast");
             assert_ne!(theme.accent, theme.editor_bg, "{name} has no accent");
+        }
+    }
+
+    #[test]
+    fn ported_themes_have_a_visible_search_highlight() {
+        for palette in PALETTES {
+            let theme = Theme::from_palette(palette);
+            let background = color_luminance(theme.editor_bg).expect("rgb background");
+            for (label, color) in [
+                ("match", theme.search_match_bg),
+                ("current", theme.search_current_bg),
+            ] {
+                let highlight = color_luminance(color).expect("rgb highlight");
+                assert!(
+                    (highlight - background).abs() >= 20.0,
+                    "{} has a {label} search highlight too close to its background",
+                    palette.name
+                );
+            }
         }
     }
 

@@ -405,7 +405,16 @@ sidebar_width = 36          # optional; omitted means responsive
 show_repositories = true
 show_changes = true
 show_graph = true
+show_explorer = true
+show_source_control = true
+show_search = true
+show_terminal = true
 ```
+
+`show_explorer`, `show_source_control`, `show_search` and `show_terminal` control
+the activity bar icons. They can also be toggled from the gear button at the
+bottom of the activity bar or with the `View: Toggle ... Icon` palette commands;
+if all four are hidden the bar collapses.
 
 `watch` refreshes the status and diff automatically when files change;
 `refresh_debounce_ms` controls how long ogee waits after the last filesystem
