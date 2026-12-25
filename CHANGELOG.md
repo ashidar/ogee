@@ -7,6 +7,8 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-25
+
 ### Added
 
 - Activity bar icons can be shown or hidden individually through the
@@ -332,6 +334,7 @@ user-facing changes in the Git history.
 
 Earlier releases are available from the Git tags and the GitHub releases page.
 
+[2.6.0]: https://github.com/ashidar/ogee/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/ashidar/ogee/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/ashidar/ogee/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/ashidar/ogee/compare/v2.3.0...v2.3.1
