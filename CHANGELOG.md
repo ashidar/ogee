@@ -7,6 +7,37 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+### Added
+
+- Activity bar icons can be shown or hidden individually through the
+  `show_explorer`, `show_source_control`, `show_search` and `show_terminal`
+  configuration options, the gear checklist at the bottom of the activity bar
+  and the palette's `View: Toggle ... Icon` commands. When all four icons are
+  hidden the bar collapses and gives its columns back to the sidebar.
+- Opening a file from the Search activity highlights every occurrence of the
+  query in the file, with the opened hit emphasised and the current search's
+  case, whole-word and regex options applied. Highlights only tint the
+  background so syntax colours stay intact, and they clear when the file is
+  edited. Search highlight colours across ported themes were adjusted for
+  contrast.
+- `Ctrl+Z` undoes text edits and `Ctrl+Shift+Z` / `Ctrl+Y` redoes them in the
+  file editor, commit message, search and find fields, rename prompt and
+  palette. Consecutive typing, backspaces and deletes are grouped into one
+  undo step, and the cursor position is restored.
+- `Ctrl+V` pastes clipboard text into the file editor and the same text inputs.
+  Pasted text is inserted as one undo step, with line endings normalised and
+  control characters removed.
+- A context-sensitive, right-aligned footer bar shows the shortcuts available
+  in the current mode, clipping lower-priority hints on narrow terminals. File
+  toolbar hints that duplicated the footer were removed.
+- Hovering the Repositories, Changes or Graph headers in Source Control now
+  highlights the header like Explorer rows.
+
+### Fixed
+
+- Toast notifications such as "Saved" are shown one row above the footer so
+  they no longer cover its hints.
+
 ## [2.5.0] - 2026-12-25
 
 ### Added
