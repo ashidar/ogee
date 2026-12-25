@@ -7,6 +7,14 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+### Changed
+
+- The crate description, README opening lines and GitHub repository metadata
+  now describe ogee as a keyboard-driven Git TUI, so it is easier to find when
+  searching for terminal Git clients.
+- GitHub release notes are generated from the matching `CHANGELOG.md` section
+  instead of only linking the full changelog.
+
 ## [2.6.0] - 2026-12-25
 
 ### Added

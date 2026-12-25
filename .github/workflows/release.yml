@@ -78,16 +78,50 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: release-assets-*
           path: dist
           merge-multiple: true
+
+      - name: Build release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$VERSION]" '
+            /^## \[/ {
+              if (found) exit
+              if (index($0, heading) == 1) { found = 1; next }
+            }
+            found && (/^Earlier releases/ || /^\[[0-9]/) { exit }
+            found { print }
+          ' CHANGELOG.md > CHANGELOG_SECTION.md
+
+          {
+            if grep -q '[^[:space:]]' CHANGELOG_SECTION.md; then
+              cat CHANGELOG_SECTION.md
+              printf '\n'
+            else
+              echo "::warning::No CHANGELOG.md section for $VERSION; release notes will only link the full changelog"
+            fi
+            PREVIOUS=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+            if [ -n "$PREVIOUS" ]; then
+              printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+                "$GITHUB_REPOSITORY" "$PREVIOUS" "$GITHUB_REF_NAME"
+            else
+              printf '**Full Changelog**: https://github.com/%s/releases/tag/%s\n' \
+                "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            fi
+          } > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
       - uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
           files: |
             dist/*
-          generate_release_notes: true
 
       - name: Update Homebrew tap
         env:

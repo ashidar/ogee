@@ -2,7 +2,8 @@ English | [日本語](README.ja.md)
 
 # ogee
 
-A terminal workspace for browsing, editing and committing.
+A keyboard-driven Git TUI and terminal workspace for browsing files, editing
+them in place, reviewing diffs, staging and committing.
 
 ![ogee demo](docs/demo.gif)
 

@@ -3,12 +3,12 @@ name = "ogee"
 version = "2.6.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Terminal workspace for git: browse and edit files, review and stage changes, and commit"
+description = "Keyboard-driven Git TUI: browse and edit files, review diffs, and stage and commit from the terminal"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/ashidar/ogee"
 homepage = "https://github.com/ashidar/ogee"
-keywords = ["git", "tui", "terminal", "scm"]
+keywords = ["git", "tui", "terminal", "cli", "diff"]
 categories = ["command-line-utilities", "development-tools"]
 # The recorded demo and the scratch repository are not useful to people who
 # install from crates.io, and they are most of the package's size.
