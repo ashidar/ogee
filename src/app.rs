@@ -1826,7 +1826,7 @@ impl App {
             1 => self.config.show_source_control = !self.config.show_source_control,
             2 => self.config.show_search = !self.config.show_search,
             3 => self.config.show_terminal = !self.config.show_terminal,
-            _ => return,
+            _ => {}
         }
     }
 
