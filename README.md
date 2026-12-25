@@ -166,7 +166,9 @@ opening a folder starts in the file tree.
 | `ctrl+f` | find in the active file's buffer, including unsaved edits |
 | `enter` / `shift+enter` | while finding: next / previous match |
 | `ctrl+s` | save the active file |
+| `ctrl+z` / `ctrl+shift+z`, `ctrl+y` | undo / redo the last edit |
 | `ctrl+c` | copy the selection, or force quit when there is none |
+| `ctrl+v` | paste clipboard text at the caret |
 | `tab` | switch between the file tree / change list and the editor |
 
 **Source Control and diffs**
@@ -305,7 +307,10 @@ and text selection inside the terminal are not implemented yet.
 ## Editor
 
 Files opened from the Explorer are editable: they open in edit mode, `Ctrl+S`
-saves, `Esc` switches to view mode, and `Enter` returns to editing. With the
+saves, `Ctrl+Z` undoes edits (with `Ctrl+Shift+Z` / `Ctrl+Y` to redo), `Esc`
+switches to view mode, and `Enter` returns to editing. `Ctrl+V` pastes clipboard
+text at the caret. Undo and paste are also available in the commit message,
+search/find fields, rename prompt and palette. With the
 caret in the file, `Ctrl+F` opens a find bar that searches the whole in-memory
 buffer (including unsaved edits and text outside the current screen); `Enter`
 and `Shift+Enter` move between matches and `Esc` closes the bar. The

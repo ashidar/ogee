@@ -1,8 +1,9 @@
-//! Clipboard integration for copying selections out of the TUI.
+//! Clipboard integration for copying selections out of the TUI and pasting
+//! text back into it.
 //!
-//! The native helpers are preferred because they do not depend on terminal
-//! support; OSC 52 is the fallback for terminals and SSH sessions where no
-//! helper exists.
+//! Native helpers are preferred because they do not depend on terminal
+//! support; OSC 52 is the fallback for copying in terminals and SSH sessions
+//! where no helper exists.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -27,6 +28,45 @@ pub fn copy(text: &str) -> anyhow::Result<()> {
     }
 
     osc52(text)
+}
+
+/// Read the clipboard through the platform's clipboard command. Reading OSC 52
+/// would require querying the terminal and waiting for its response, so pasting
+/// is limited to environments with a native helper for now.
+pub fn paste() -> anyhow::Result<String> {
+    #[cfg(target_os = "macos")]
+    if let Ok(text) = read_command("pbpaste", &[]) {
+        return Ok(text);
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        for (program, args) in [
+            ("wl-paste", &[][..]),
+            ("xclip", &["-selection", "clipboard", "-o"][..]),
+            ("xsel", &["--clipboard", "--output"][..]),
+        ] {
+            if let Ok(text) = read_command(program, args) {
+                return Ok(text);
+            }
+        }
+    }
+
+    anyhow::bail!("no clipboard read command found (pbpaste, wl-paste, xclip or xsel)")
+}
+
+fn read_command(program: &str, args: &[&str]) -> anyhow::Result<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{program} exited with {}",
+        output.status
+    );
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn command(program: &str, args: &[&str], text: &str) -> anyhow::Result<()> {

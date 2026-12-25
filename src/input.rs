@@ -28,10 +28,45 @@ pub struct VisualLine {
     pub index: usize,
 }
 
+const UNDO_LIMIT: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditKind {
+    Typing,
+    InsertChunk,
+    Backspace,
+    Delete,
+    Clear,
+}
+
+impl EditKind {
+    fn mergeable(self) -> bool {
+        matches!(
+            self,
+            EditKind::Typing | EditKind::Backspace | EditKind::Delete
+        )
+    }
+}
+
+/// One reversible edit. `removed` and `inserted` are stored as characters so
+/// undo and redo never have to copy the whole buffer.
+#[derive(Debug, Clone)]
+struct Edit {
+    start: usize,
+    removed: Vec<char>,
+    inserted: Vec<char>,
+    cursor_before: usize,
+    cursor_after: usize,
+    kind: EditKind,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Input {
     chars: Vec<char>,
     cursor: usize,
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
+    can_merge: bool,
 }
 
 impl Input {
@@ -57,21 +92,191 @@ impl Input {
     pub fn set(&mut self, text: &str) {
         self.chars = text.chars().collect();
         self.cursor = self.chars.len();
+        self.undo.clear();
+        self.redo.clear();
+        self.can_merge = false;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some(edit) = self.undo.pop() else {
+            return false;
+        };
+        let end = (edit.start + edit.inserted.len()).min(self.chars.len());
+        self.chars.splice(
+            edit.start.min(self.chars.len())..end,
+            edit.removed.iter().copied(),
+        );
+        self.cursor = edit.cursor_before.min(self.chars.len());
+        self.redo.push(edit);
+        self.can_merge = false;
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(edit) = self.redo.pop() else {
+            return false;
+        };
+        let end = (edit.start + edit.removed.len()).min(self.chars.len());
+        self.chars.splice(
+            edit.start.min(self.chars.len())..end,
+            edit.inserted.iter().copied(),
+        );
+        self.cursor = edit.cursor_after.min(self.chars.len());
+        self.undo.push(edit);
+        self.can_merge = false;
+        true
+    }
+
+    fn push_edit(&mut self, edit: Edit) {
+        let kind = edit.kind;
+        if self.can_merge
+            && let Some(last) = self.undo.last_mut()
+            && last.kind == kind
+        {
+            match kind {
+                EditKind::Typing
+                    if last.start + last.inserted.len() == edit.start
+                        && last.removed.is_empty()
+                        && edit.removed.is_empty() =>
+                {
+                    last.inserted.extend(edit.inserted);
+                    last.cursor_after = edit.cursor_after;
+                    self.redo.clear();
+                    return;
+                }
+                EditKind::Backspace
+                    if last.start == edit.start + 1
+                        && last.cursor_after == edit.cursor_before
+                        && last.inserted.is_empty()
+                        && edit.inserted.is_empty() =>
+                {
+                    let mut removed = edit.removed;
+                    removed.extend(last.removed.iter().copied());
+                    last.start = edit.start;
+                    last.removed = removed;
+                    last.cursor_after = edit.cursor_after;
+                    self.redo.clear();
+                    return;
+                }
+                EditKind::Delete
+                    if last.start == edit.start
+                        && last.cursor_before == edit.cursor_before
+                        && last.inserted.is_empty()
+                        && edit.inserted.is_empty() =>
+                {
+                    last.removed.extend(edit.removed);
+                    self.redo.clear();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.undo.push(edit);
+        let overflow = self.undo.len().saturating_sub(UNDO_LIMIT);
+        if overflow > 0 {
+            self.undo.drain(0..overflow);
+        }
+        self.redo.clear();
+        self.can_merge = kind.mergeable();
+    }
+
+    fn break_merge(&mut self) {
+        self.can_merge = false;
     }
 
     /// Move the cursor to a character offset, clamped to the buffer.
     pub fn move_to(&mut self, index: usize) {
         self.cursor = index.min(self.chars.len());
+        self.break_merge();
     }
 
     pub fn clear(&mut self) {
-        self.chars.clear();
+        if self.chars.is_empty() {
+            self.cursor = 0;
+            return;
+        }
+        let removed = std::mem::take(&mut self.chars);
+        let cursor_before = self.cursor;
         self.cursor = 0;
+        self.push_edit(Edit {
+            start: 0,
+            removed,
+            inserted: Vec::new(),
+            cursor_before,
+            cursor_after: 0,
+            kind: EditKind::Clear,
+        });
     }
 
     pub fn insert(&mut self, ch: char) {
-        self.chars.insert(self.cursor, ch);
-        self.cursor += 1;
+        let kind = if ch == '\n' {
+            EditKind::InsertChunk
+        } else {
+            EditKind::Typing
+        };
+        let start = self.cursor;
+        self.push_edit(Edit {
+            start,
+            removed: Vec::new(),
+            inserted: vec![ch],
+            cursor_before: start,
+            cursor_after: start + 1,
+            kind,
+        });
+        self.chars.insert(start, ch);
+        self.cursor = start + 1;
+    }
+
+    /// Insert a run of text (such as a tab's spaces) as one undo step.
+    pub fn insert_str(&mut self, text: &str) {
+        let length = text.chars().count();
+        if length == 0 {
+            return;
+        }
+        let start = self.cursor;
+        self.push_edit(Edit {
+            start,
+            removed: Vec::new(),
+            inserted: text.chars().collect(),
+            cursor_before: start,
+            cursor_after: start + length,
+            kind: EditKind::InsertChunk,
+        });
+        self.chars.splice(start..start, text.chars());
+        self.cursor = start + length;
+    }
+
+    /// Paste clipboard text as a single undo step, normalising line endings and
+    /// dropping terminal control characters. Returns whether anything changed.
+    pub fn insert_pasted(&mut self, text: &str) -> bool {
+        let mut cleaned = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    cleaned.push('\n');
+                }
+                '\n' | '\t' => cleaned.push(ch),
+                ch if ch.is_control() => {}
+                ch => cleaned.push(ch),
+            }
+        }
+        if cleaned.is_empty() {
+            return false;
+        }
+        self.insert_str(&cleaned);
+        true
     }
 
     pub fn insert_newline(&mut self) {
@@ -79,26 +284,50 @@ impl Input {
     }
 
     pub fn backspace(&mut self) {
-        if self.cursor > 0 {
-            self.chars.remove(self.cursor - 1);
-            self.cursor -= 1;
+        if self.cursor == 0 {
+            return;
         }
+        let index = self.cursor - 1;
+        let removed = vec![self.chars[index]];
+        self.push_edit(Edit {
+            start: index,
+            removed,
+            inserted: Vec::new(),
+            cursor_before: self.cursor,
+            cursor_after: index,
+            kind: EditKind::Backspace,
+        });
+        self.chars.remove(index);
+        self.cursor = index;
     }
 
     pub fn delete(&mut self) {
-        if self.cursor < self.chars.len() {
-            self.chars.remove(self.cursor);
+        if self.cursor >= self.chars.len() {
+            return;
         }
+        let index = self.cursor;
+        let removed = vec![self.chars[index]];
+        self.push_edit(Edit {
+            start: index,
+            removed,
+            inserted: Vec::new(),
+            cursor_before: index,
+            cursor_after: index,
+            kind: EditKind::Delete,
+        });
+        self.chars.remove(index);
     }
 
     pub fn left(&mut self) {
         self.cursor = self.cursor.saturating_sub(1);
+        self.break_merge();
     }
 
     pub fn right(&mut self) {
         if self.cursor < self.chars.len() {
             self.cursor += 1;
         }
+        self.break_merge();
     }
 
     pub fn up(&mut self) {
@@ -110,6 +339,7 @@ impl Input {
     }
 
     fn move_vertical(&mut self, delta: isize) {
+        self.break_merge();
         let (line, column) = self.cursor_position();
         let target = line as isize + delta;
         if target < 0 || target as usize >= self.line_count() {
@@ -210,6 +440,7 @@ impl Input {
     /// The mapping matches [`Input::layout`], so clicking a rendered cell puts
     /// the caret on the character that was clicked.
     pub fn move_to_visual(&mut self, width: usize, row: usize, column: usize) {
+        self.break_merge();
         let width = width.max(1);
         let mut positions: Vec<(usize, usize)> = Vec::with_capacity(self.chars.len() + 1);
         let mut line = 0usize;
@@ -258,6 +489,7 @@ impl Input {
     }
 
     pub fn home(&mut self) {
+        self.break_merge();
         self.cursor = self.chars[..self.cursor]
             .iter()
             .rposition(|ch| *ch == '\n')
@@ -267,6 +499,7 @@ impl Input {
 
     /// Move the cursor to the start of a zero-based logical line.
     pub fn goto_line(&mut self, line: usize) {
+        self.break_merge();
         let line = line.min(self.line_count().saturating_sub(1));
         let mut current = 0usize;
         let mut start = 0usize;
@@ -283,6 +516,7 @@ impl Input {
     }
 
     pub fn end(&mut self) {
+        self.break_merge();
         self.cursor = self.chars[self.cursor..]
             .iter()
             .position(|ch| *ch == '\n')
@@ -336,6 +570,126 @@ mod tests {
         input.end();
         input.backspace();
         assert_eq!(input.text(), "Xa");
+    }
+
+    #[test]
+    fn typing_is_undone_as_a_group_and_redone() {
+        let mut input = Input::default();
+        input.insert('a');
+        input.insert('b');
+        input.insert('c');
+        assert_eq!(input.text(), "abc");
+        assert!(input.undo());
+        assert_eq!(input.text(), "");
+        assert_eq!(input.cursor(), 0);
+        assert!(input.redo());
+        assert_eq!(input.text(), "abc");
+        assert_eq!(input.cursor(), 3);
+    }
+
+    #[test]
+    fn cursor_movement_breaks_typing_groups() {
+        let mut input = Input::default();
+        input.insert('a');
+        input.left();
+        input.right();
+        input.insert('b');
+        assert_eq!(input.text(), "ab");
+        assert!(input.undo());
+        assert_eq!(input.text(), "a");
+        assert!(input.undo());
+        assert_eq!(input.text(), "");
+        assert!(!input.undo());
+    }
+
+    #[test]
+    fn backspace_and_delete_runs_undo_together_with_the_cursor() {
+        let mut input = Input::default();
+        input.set("abcd");
+        input.backspace();
+        input.backspace();
+        assert_eq!(input.text(), "ab");
+        assert!(input.undo());
+        assert_eq!(input.text(), "abcd");
+        assert_eq!(input.cursor(), 4);
+
+        input.home();
+        input.delete();
+        input.delete();
+        assert_eq!(input.text(), "cd");
+        assert!(input.undo());
+        assert_eq!(input.text(), "abcd");
+        assert_eq!(input.cursor(), 0);
+    }
+
+    #[test]
+    fn newlines_tabs_and_clear_are_separate_undo_steps() {
+        let mut input = Input::default();
+        input.insert('a');
+        input.insert_newline();
+        input.insert('b');
+        assert!(input.undo());
+        assert_eq!(input.text(), "a\n");
+        assert!(input.undo());
+        assert_eq!(input.text(), "a");
+        assert!(input.undo());
+        assert_eq!(input.text(), "");
+
+        input.set("hello");
+        input.move_to(2);
+        input.clear();
+        assert_eq!(input.text(), "");
+        assert!(input.undo());
+        assert_eq!(input.text(), "hello");
+        assert_eq!(input.cursor(), 2);
+
+        input.set("");
+        input.insert_str("    ");
+        input.insert('x');
+        assert!(input.undo());
+        assert_eq!(input.text(), "    ");
+        assert!(input.undo());
+        assert_eq!(input.text(), "");
+    }
+
+    #[test]
+    fn pasted_text_is_one_undo_step_and_drops_control_characters() {
+        let mut input = Input::default();
+        assert!(input.insert_pasted("one\r\ntwo\rthree\x07"));
+        assert_eq!(input.text(), "one\ntwo\nthree");
+        assert!(input.undo());
+        assert_eq!(input.text(), "");
+        assert!(!input.insert_pasted("\x00\x01"));
+    }
+
+    #[test]
+    fn new_edits_drop_the_redo_history_and_set_clears_undo() {
+        let mut input = Input::default();
+        input.insert('a');
+        input.undo();
+        assert!(input.can_redo());
+        input.insert('b');
+        assert!(!input.can_redo());
+        assert!(!input.redo());
+        assert!(input.can_undo());
+
+        input.set("loaded");
+        assert!(!input.can_undo());
+        assert!(!input.can_redo());
+    }
+
+    #[test]
+    fn undo_history_is_bounded() {
+        let mut input = Input::default();
+        for _ in 0..(UNDO_LIMIT + 5) {
+            input.insert_str("a");
+        }
+        let mut count = 0;
+        while input.undo() {
+            count += 1;
+        }
+        assert_eq!(count, UNDO_LIMIT);
+        assert_eq!(input.text(), "aaaaa");
     }
 
     #[test]

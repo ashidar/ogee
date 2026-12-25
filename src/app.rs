@@ -2386,6 +2386,29 @@ impl App {
             KeyCode::Enter => self.step_file_find(!shift),
             KeyCode::Down => self.step_file_find(true),
             KeyCode::Up => self.step_file_find(false),
+            KeyCode::Char('z' | 'Z') if control => {
+                let changed = if shift {
+                    self.file_find.query.redo()
+                } else {
+                    self.file_find.query.undo()
+                };
+                if changed {
+                    self.refresh_file_find();
+                }
+            }
+            KeyCode::Char('y' | 'Y') if control => {
+                if self.file_find.query.redo() {
+                    self.refresh_file_find();
+                }
+            }
+            KeyCode::Char('v' | 'V') if control => {
+                let changed = self
+                    .clipboard_text()
+                    .is_some_and(|text| self.file_find.query.insert_pasted(&text));
+                if changed {
+                    self.refresh_file_find();
+                }
+            }
             KeyCode::Char('u') if control => {
                 self.file_find.query.clear();
                 self.refresh_file_find();
@@ -2548,6 +2571,28 @@ impl App {
                 self.start_search();
                 self.search.field = None;
             }
+            KeyCode::Char('z' | 'Z') if control => {
+                let changed = if shift {
+                    self.search_input_mut(field).redo()
+                } else {
+                    self.search_input_mut(field).undo()
+                };
+                if changed {
+                    self.search_input_changed(field);
+                }
+            }
+            KeyCode::Char('y' | 'Y') if control => {
+                if self.search_input_mut(field).redo() {
+                    self.search_input_changed(field);
+                }
+            }
+            KeyCode::Char('v' | 'V') if control => {
+                if let Some(text) = self.clipboard_text()
+                    && self.search_input_mut(field).insert_pasted(&text)
+                {
+                    self.search_input_changed(field);
+                }
+            }
             KeyCode::Char('u') if control => {
                 self.search_input_mut(field).clear();
                 self.search_input_changed(field);
@@ -2706,6 +2751,54 @@ impl App {
         }
     }
 
+    fn clipboard_text(&mut self) -> Option<String> {
+        match crate::clipboard::paste() {
+            Ok(text) if !text.is_empty() => Some(text),
+            Ok(_) => None,
+            Err(err) => {
+                self.set_error(format!("paste failed: {err}"));
+                None
+            }
+        }
+    }
+
+    fn paste_active_file(&mut self, text: &str) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let Some(file) = self.tabs[index].file.as_mut() else {
+            return;
+        };
+        if !file.input.insert_pasted(text) {
+            return;
+        }
+        file.dirty = file.input.text() != file.original;
+        file.selection = None;
+        file.scroll_hold = false;
+        file.search_highlight = None;
+    }
+
+    fn restore_active_file(&mut self, redo: bool) {
+        let Some(index) = self.active_tab else {
+            return;
+        };
+        let Some(file) = self.tabs[index].file.as_mut() else {
+            return;
+        };
+        let changed = if redo {
+            file.input.redo()
+        } else {
+            file.input.undo()
+        };
+        if !changed {
+            return;
+        }
+        file.dirty = file.input.text() != file.original;
+        file.selection = None;
+        file.scroll_hold = false;
+        file.search_highlight = None;
+    }
+
     fn handle_file_key(&mut self, key: KeyEvent) -> Result<()> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -2713,6 +2806,20 @@ impl App {
 
         if control && key.code == KeyCode::Char('s') {
             self.save_active_file();
+            return Ok(());
+        }
+        if control && matches!(key.code, KeyCode::Char('z' | 'Z')) {
+            self.restore_active_file(shift);
+            return Ok(());
+        }
+        if control && matches!(key.code, KeyCode::Char('y' | 'Y')) {
+            self.restore_active_file(true);
+            return Ok(());
+        }
+        if control && matches!(key.code, KeyCode::Char('v' | 'V')) {
+            if let Some(text) = self.clipboard_text() {
+                self.paste_active_file(&text);
+            }
             return Ok(());
         }
         if key.code == KeyCode::Esc {
@@ -2760,9 +2867,7 @@ impl App {
                 edited = true;
             }
             KeyCode::Tab => {
-                for _ in 0..4 {
-                    file.input.insert(' ');
-                }
+                file.input.insert_str("    ");
                 edited = true;
             }
             KeyCode::Enter => {
@@ -3352,6 +3457,21 @@ impl App {
             }
             KeyCode::Enter if alt || shift => self.message.insert_newline(),
             KeyCode::Enter => self.commit(),
+            KeyCode::Char('z' | 'Z') if control => {
+                if shift {
+                    self.message.redo();
+                } else {
+                    self.message.undo();
+                }
+            }
+            KeyCode::Char('y' | 'Y') if control => {
+                self.message.redo();
+            }
+            KeyCode::Char('v' | 'V') if control => {
+                if let Some(text) = self.clipboard_text() {
+                    self.message.insert_pasted(&text);
+                }
+            }
             KeyCode::Char('u') if control => self.message.clear(),
             KeyCode::Char(ch) if !control => self.message.insert(ch),
             KeyCode::Backspace => self.message.backspace(),
@@ -3376,10 +3496,29 @@ impl App {
             return;
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        if control && matches!(key.code, KeyCode::Char('v' | 'V')) {
+            if let Some(text) = self.clipboard_text()
+                && let Some(prompt) = self.rename.as_mut()
+            {
+                prompt.input.insert_pasted(&text);
+            }
+            return;
+        }
         let Some(prompt) = self.rename.as_mut() else {
             return;
         };
         match key.code {
+            KeyCode::Char('z' | 'Z') if control => {
+                if shift {
+                    prompt.input.redo();
+                } else {
+                    prompt.input.undo();
+                }
+            }
+            KeyCode::Char('y' | 'Y') if control => {
+                prompt.input.redo();
+            }
             KeyCode::Char('u') if control => prompt.input.clear(),
             KeyCode::Char(ch) if !control => prompt.input.insert(ch),
             KeyCode::Backspace => prompt.input.backspace(),
@@ -4290,6 +4429,7 @@ impl App {
             return Ok(());
         };
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
 
         match key.code {
             // Closing the palette must never quit the application, and an
@@ -4328,6 +4468,24 @@ impl App {
             KeyCode::Delete => {
                 palette.query.delete();
                 palette.refilter();
+            }
+            KeyCode::Char('z' | 'Z') if control => {
+                if shift {
+                    palette.query.redo();
+                } else {
+                    palette.query.undo();
+                }
+                palette.refilter();
+            }
+            KeyCode::Char('y' | 'Y') if control => {
+                palette.query.redo();
+                palette.refilter();
+            }
+            KeyCode::Char('v' | 'V') if control => {
+                if let Some(text) = self.clipboard_text() {
+                    palette.query.insert_pasted(&text);
+                    palette.refilter();
+                }
             }
             KeyCode::Char('>')
                 if palette.mode == PaletteMode::Files && palette.query.is_empty() =>
@@ -6184,6 +6342,186 @@ mod tests {
                 buffer[(x, y)].symbol() == "t" && buffer[(x, y)].bg == app.theme.search_current_bg
             });
         assert!(highlighted, "current match not highlighted:\n{screen}");
+    }
+
+    #[test]
+    fn ctrl_z_undoes_file_edits_and_ctrl_y_redoes_them() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "abc\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("a.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = true;
+        let index = app.active_tab.expect("tab");
+        app.tabs[index]
+            .file
+            .as_mut()
+            .expect("file")
+            .input
+            .move_to(0);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE))
+            .expect("key");
+        app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
+            .expect("key");
+        assert_eq!(app.active_file_tab().unwrap().input.text(), "xyabc\n");
+        assert!(app.active_file_tab().unwrap().dirty);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "abc\n");
+        assert_eq!(file.input.cursor(), 0);
+        assert!(!file.dirty);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL))
+            .expect("redo");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "xyabc\n");
+        assert_eq!(file.input.cursor(), 2);
+        assert!(file.dirty);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('Z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        assert_eq!(app.active_file_tab().unwrap().input.text(), "abc\n");
+    }
+
+    #[test]
+    fn undo_after_save_marks_the_file_dirty_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "abc").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("a.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = true;
+        let index = app.active_tab.expect("tab");
+        app.tabs[index].file.as_mut().unwrap().input.move_to(0);
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE))
+            .expect("key");
+        assert_eq!(app.active_file_tab().unwrap().input.text(), "xabc");
+        app.save_active_file();
+        assert!(!app.active_file_tab().unwrap().dirty);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "abc");
+        assert!(file.dirty);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL))
+            .expect("redo");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "xabc");
+        assert!(!file.dirty);
+    }
+
+    #[test]
+    fn pasting_into_a_file_is_one_undo_step() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "abc\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("a.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = true;
+        let index = app.active_tab.expect("tab");
+        app.tabs[index].file.as_mut().unwrap().input.move_to(1);
+        app.tabs[index].file.as_mut().unwrap().search_highlight = Some(SearchHighlight::default());
+
+        app.paste_active_file("X\r\nY");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "aX\nYbc\n");
+        assert_eq!(file.input.cursor(), 4);
+        assert!(file.dirty);
+        assert!(file.search_highlight.is_none());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "abc\n");
+        assert_eq!(file.input.cursor(), 1);
+        assert!(!file.dirty);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL))
+            .expect("redo");
+        let file = app.active_file_tab().unwrap();
+        assert_eq!(file.input.text(), "aX\nYbc\n");
+        assert!(file.dirty);
+    }
+
+    #[test]
+    fn ctrl_z_undoes_commit_message_search_and_rename_inputs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "abc\n").expect("file");
+        let mut app = plain_app(dir.path());
+
+        // Commit message.
+        app.editing = true;
+        app.message.set("");
+        app.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .expect("type");
+        app.on_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE))
+            .expect("type");
+        assert_eq!(app.message.text(), "ab");
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        assert_eq!(app.message.text(), "");
+
+        // Search query.
+        app.editing = false;
+        app.set_activity(Activity::Search);
+        app.search.query.set("");
+        app.search.field = Some(SearchField::Query);
+        app.on_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE))
+            .expect("type");
+        app.on_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .expect("type");
+        assert_eq!(app.search.query.text(), "ne");
+        app.search_pending = false;
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        assert_eq!(app.search.query.text(), "");
+        assert!(app.search_pending);
+
+        // Rename prompt.
+        app.set_activity(Activity::Files);
+        app.rename = Some(RenamePrompt {
+            path: "a.txt".to_string(),
+            input: Input::default(),
+        });
+        app.on_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE))
+            .expect("type");
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        assert_eq!(app.rename.as_ref().unwrap().input.text(), "");
+    }
+
+    #[test]
+    fn ctrl_z_undoes_the_file_find_query_and_palette_query() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "abc\n").expect("file");
+        let mut app = plain_app(dir.path());
+        app.open_text_tab("a.txt");
+        app.focus = Focus::Diff;
+        app.file_editing = true;
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL))
+            .expect("open find");
+        app.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .expect("type");
+        assert_eq!(app.file_find.query.text(), "a");
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        assert_eq!(app.file_find.query.text(), "");
+        assert!(app.file_find.matches.is_empty());
+
+        app.file_find.open = false;
+        app.file_editing = false;
+        app.open_palette(PaletteMode::Files);
+        app.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .expect("type");
+        assert_eq!(app.palette.as_ref().unwrap().query.text(), "a");
+        app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL))
+            .expect("undo");
+        assert_eq!(app.palette.as_ref().unwrap().query.text(), "");
     }
 
     #[test]
