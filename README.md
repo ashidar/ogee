@@ -27,7 +27,7 @@ everything else: `ctrl+p`, `ctrl+shift+p` and `F1` open the file picker, typing
 - **Source Control** — review changes, read diffs, stage files, hunks or lines,
   and commit.
 
-Version 2.6.0 (macOS and Linux). The Source Control view is split into
+Version 2.6.1 (macOS and Linux). The Source Control view is split into
 **Repositories**, **Changes** and **Graph** sections like modern editors.
 Reading status and diffs, inline and side-by-side diff views with line wrapping
 and an adjustable split, per-file stage/discard hover actions, file/hunk/line

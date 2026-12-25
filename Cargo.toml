@@ -1,6 +1,6 @@
 [package]
 name = "ogee"
-version = "2.6.0"
+version = "2.6.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Keyboard-driven Git TUI: browse and edit files, review diffs, and stage and commit from the terminal"
