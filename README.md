@@ -324,10 +324,13 @@ a gutter next to the text. Files larger than 256 KiB are shown as plain text so
 editing stays responsive, and files larger than 2 MiB are not opened.
 
 Image files (PNG, JPEG, GIF, WebP, BMP, ICO and TIFF) open as a read-only
-preview instead of the text editor. The picture is scaled to fit the editor,
-centred, and drawn with upper-half block characters, so it works in any
-truecolor terminal without a graphics protocol. The toolbar shows the source
-dimensions.
+preview instead of the text editor. In terminals that support the Kitty
+graphics protocol, iTerm2 inline images or Sixel (such as Ghostty, Kitty, WezTerm
+and iTerm2), the picture is rendered at the terminal's pixel resolution and
+scaled to fit. Other terminals fall back to upper-half block characters, so
+previews still work in any truecolor terminal without a graphics protocol.
+Animated GIFs play at their recorded frame delays, and the toolbar shows the
+source dimensions and frame count.
 
 Selecting a line in a diff and pressing `Enter` opens the working-tree file at
 that line, so reviewing a change and fixing it are one step apart.

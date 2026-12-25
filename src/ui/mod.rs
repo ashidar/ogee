@@ -23,7 +23,10 @@ pub mod terminal;
 pub mod theme;
 pub mod toast;
 
+use std::num::NonZeroU16;
+
 use ratatui::Frame;
+use ratatui::buffer::{Buffer, CellDiffOption, CellWidth};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -36,6 +39,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     let theme = app.theme.clone();
     app.hits = crate::app::HitAreas::default();
+    let had_kitty_image = app.drawn_kitty_image;
+    app.drawn_kitty_image = false;
 
     frame.render_widget(
         Block::default().style(Style::default().bg(theme.editor_bg)),
@@ -47,6 +52,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Paragraph::new("Terminal too small for ogee").style(Style::default().fg(theme.text)),
             area,
         );
+        if had_kitty_image {
+            append_escape(
+                frame.buffer_mut(),
+                area,
+                crate::image_preview::KITTY_DELETE_SEQUENCE,
+            );
+        }
         return;
     }
 
@@ -250,6 +262,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     toast::render(frame, area, app);
     overlay::render(frame, area, app);
     palette::render(frame, body, app);
+
+    if had_kitty_image && !app.drawn_kitty_image {
+        append_escape(
+            frame.buffer_mut(),
+            area,
+            crate::image_preview::KITTY_DELETE_SEQUENCE,
+        );
+    }
+}
+
+fn append_escape(buf: &mut Buffer, area: Rect, seq: &str) {
+    let Some(cell) = buf.cell_mut(area.as_position()) else {
+        return;
+    };
+    let width = NonZeroU16::new(cell.cell_width()).unwrap_or(NonZeroU16::MIN);
+    let symbol = format!("{}{seq}", cell.symbol());
+    cell.set_symbol(&symbol)
+        .set_diff_option(CellDiffOption::ForcedWidth(width));
 }
 
 fn draw_title(frame: &mut Frame, area: Rect, app: &mut App) {

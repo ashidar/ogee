@@ -7,6 +7,16 @@ user-facing changes in the Git history.
 
 ## [Unreleased]
 
+### Added
+
+- Animated GIF previews now play their frames at their recorded delays, and
+  stream frames on demand so large GIFs open without decoding everything into
+  memory first.
+- Image previews use the terminal's Kitty graphics, iTerm2 inline image or
+  Sixel protocol when available, rendering at the terminal's pixel resolution
+  instead of the blurrier half-block grid. Terminals without a graphics
+  protocol keep the upper-half block fallback.
+
 ## [2.4.0] - 2026-12-25
 
 ### Added

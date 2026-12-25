@@ -17,6 +17,7 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::layout::{Position, Rect};
+use ratatui_image::picker::{Picker, cap_parser::QueryStdioOptions};
 
 use crate::command::CommandId;
 use crate::config::{Config, IconStyle, ThemeKind};
@@ -605,6 +606,8 @@ pub struct App {
     pub changes_visible: bool,
     pub graph_visible: bool,
     pub side_by_side: bool,
+    pub image_picker: Picker,
+    pub drawn_kitty_image: bool,
     fs: Option<FsWatcher>,
     fs_pending: bool,
     fs_last_event: Instant,
@@ -735,6 +738,8 @@ impl App {
             changes_visible,
             graph_visible,
             side_by_side: false,
+            image_picker: Picker::halfblocks(),
+            drawn_kitty_image: false,
             fs: None,
             fs_pending: false,
             fs_last_event: Instant::now(),
@@ -1571,6 +1576,11 @@ impl App {
                 self.show_commit = false;
                 self.commit_detail = None;
                 self.clear_diff();
+                if let Some(tab) = self.tabs.get_mut(index)
+                    && let Some(image) = tab.image.as_mut()
+                {
+                    image.invalidate_graphic();
+                }
             }
         }
     }
@@ -5256,6 +5266,27 @@ impl App {
         });
     }
 
+    fn advance_active_image(&mut self, now: Instant) -> bool {
+        if self.activity == Activity::Terminal {
+            return false;
+        }
+        let Some(index) = self.active_tab else {
+            return false;
+        };
+        self.tabs
+            .get_mut(index)
+            .and_then(|tab| tab.image.as_mut())
+            .is_some_and(|image| image.advance(now))
+    }
+
+    fn active_image_frame_in(&self, now: Instant) -> Option<Duration> {
+        if self.activity == Activity::Terminal {
+            return None;
+        }
+        let index = self.active_tab?;
+        self.tabs.get(index)?.image.as_ref()?.next_frame_in(now)
+    }
+
     fn tick(&mut self) -> bool {
         self.poll_sync();
         self.poll_search();
@@ -5287,7 +5318,8 @@ impl App {
         {
             self.toast = None;
         }
-        terminal_changed
+        let image_changed = self.advance_active_image(Instant::now());
+        (terminal_changed && self.activity == Activity::Terminal) || image_changed
     }
 }
 
@@ -5295,6 +5327,17 @@ impl App {
 /// `main`, so panics in here are still cleaned up by ratatui's panic hook.
 pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result<()> {
     let mut app = App::new(repo, config)?;
+    let mut picker = Picker::from_query_stdio_with_options(QueryStdioOptions {
+        timeout: Duration::from_millis(400),
+        ..Default::default()
+    })
+    .unwrap_or_else(|_| Picker::halfblocks());
+    if picker.protocol_type() == ratatui_image::picker::ProtocolType::Halfblocks
+        && let Some(protocol) = graphics_protocol_from_env()
+    {
+        picker.set_protocol_type(protocol);
+    }
+    app.image_picker = picker;
     let mut bracketed_paste = false;
     let mut dirty = true;
     let mut last_draw = Instant::now();
@@ -5315,8 +5358,7 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
             bracketed_paste = wants_bracketed_paste;
         }
 
-        let terminal_changed = app.tick();
-        let tick_changed = terminal_changed && app.activity == Activity::Terminal;
+        let tick_changed = app.tick();
         let dragging = app.selecting_file || app.selecting_diff_text;
         let frame_interval = if dragging {
             DRAG_SCROLL_INTERVAL
@@ -5337,7 +5379,9 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
         } else if app.activity == Activity::Terminal {
             Duration::from_millis(16)
         } else {
-            Duration::from_millis(100)
+            app.active_image_frame_in(Instant::now())
+                .map(|delay| delay.clamp(Duration::from_millis(1), Duration::from_millis(100)))
+                .unwrap_or(Duration::from_millis(100))
         };
         if event::poll(timeout)?
             && let event = event::read()?
@@ -5355,7 +5399,52 @@ pub fn run(terminal: &mut DefaultTerminal, repo: Repo, config: Config) -> Result
             dirty = true;
         }
     }
+    if app.drawn_kitty_image {
+        use std::io::Write;
+        let _ = terminal
+            .backend_mut()
+            .write_all(crate::image_preview::KITTY_DELETE_SEQUENCE.as_bytes());
+        let _ = terminal.backend_mut().flush();
+    }
     Ok(())
+}
+
+/// Some terminals (notably Herdr) implement the Kitty graphics protocol but
+/// do not answer the Kitty capability query, so the Picker falls back to
+/// half-blocks. Recognise them from the environment when the query did not
+/// report anything better.
+fn graphics_protocol_from_env() -> Option<ratatui_image::picker::ProtocolType> {
+    use ratatui_image::picker::ProtocolType;
+    let term = std::env::var("TERM").unwrap_or_default();
+    let program = std::env::var("TERM_PROGRAM").unwrap_or_default();
+    if term.starts_with("tmux") || program == "tmux" {
+        return None;
+    }
+    if std::env::var_os("HC_TERMINAL_ID").is_some()
+        || std::env::var_os("HC_TERMINAL_SOCKET").is_some()
+        || program.eq_ignore_ascii_case("ghostty")
+        || program.eq_ignore_ascii_case("kitty")
+        || term.contains("kitty")
+        || term.contains("ghostty")
+    {
+        return Some(ProtocolType::Kitty);
+    }
+    if program.contains("iTerm")
+        || program.contains("WezTerm")
+        || program.contains("mintty")
+        || program.contains("vscode")
+        || program.contains("Tabby")
+        || program.contains("Hyper")
+        || program.contains("rio")
+        || program.contains("Bobcat")
+        || program.contains("WarpTerminal")
+        || std::env::var("LC_TERMINAL").is_ok_and(|value| value.contains("iTerm"))
+        || std::env::var_os("ITERM_SESSION_ID").is_some()
+        || std::env::var_os("WEZTERM_EXECUTABLE").is_some()
+    {
+        return Some(ProtocolType::Iterm2);
+    }
+    None
 }
 
 fn first_line(text: &str) -> String {

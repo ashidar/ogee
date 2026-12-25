@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::app::App;
-use crate::image_preview::ImagePreview;
+use crate::image_preview::{GraphicDraw, ImagePreview};
 use crate::ui::{right_align, theme::Theme};
 
 pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -38,9 +38,29 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hits.diff = body;
 
     let background = rgb(theme.editor_bg);
+    let mut picker = app.image_picker.clone();
+    picker.set_background_color(image::Rgba([
+        background[0],
+        background[1],
+        background[2],
+        255,
+    ]));
     let Some(preview) = app.tabs.get_mut(index).and_then(|tab| tab.image.as_mut()) else {
         return;
     };
+    frame.render_widget(
+        ratatui::widgets::Block::default().style(Style::default().bg(theme.editor_bg)),
+        body,
+    );
+    match preview.draw_graphic(&picker, body, frame.buffer_mut(), background) {
+        GraphicDraw::Kitty => {
+            app.drawn_kitty_image = true;
+            return;
+        }
+        GraphicDraw::Immediate => return,
+        GraphicDraw::Fallback => {}
+    }
+
     let pixels = preview.fit(body.width, body.height);
     let lines = render_pixels(pixels, body, background, &theme);
     frame.render_widget(
@@ -55,10 +75,15 @@ fn draw_toolbar(frame: &mut Frame, area: Rect, theme: &Theme, preview: &ImagePre
         Span::styled(preview.path.clone(), Style::default().fg(theme.text)),
     ];
     let (width, height) = preview.source_size();
+    let details = if preview.is_gif() {
+        format!("{width}×{height}   GIF   image preview   ")
+    } else {
+        format!("{width}×{height}   image preview   ")
+    };
     right_align(
         &mut spans,
         area.width as usize,
-        format!("{width}×{height}   image preview   "),
+        details,
         Style::default().fg(theme.dim),
     );
     frame.render_widget(
