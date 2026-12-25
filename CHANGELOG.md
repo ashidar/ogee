@@ -17,6 +17,11 @@ user-facing changes in the Git history.
   instead of the blurrier half-block grid. Terminals without a graphics
   protocol keep the upper-half block fallback.
 
+### Fixed
+
+- Opening an image after a text file no longer overlays the text file on top of
+  the image preview, and animated GIF frames swap without flickering.
+
 ## [2.4.0] - 2026-12-25
 
 ### Added

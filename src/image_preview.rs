@@ -3,8 +3,8 @@
 //! Static images and animated GIFs are decoded on demand. When the terminal
 //! supports a graphics protocol (Kitty, iTerm2 or Sixel), the preview renders
 //! the pixels at the terminal's real pixel resolution. Kitty terminals get a
-//! direct placement (with `z=-1` so text overlays stay above it), while
-//! iTerm2/Sixel use `ratatui-image`.
+//! direct placement above the cell grid (the view clears it while an overlay is
+//! open), while iTerm2/Sixel use `ratatui-image`.
 //! Terminals without one fall back to upper-half block glyphs, where every cell
 //! holds two vertically stacked pixels.
 
@@ -74,7 +74,7 @@ pub struct ImagePreview {
     frame_version: u64,
     scaled: Option<ScaledImage>,
     graphic: Option<GraphicState>,
-    next_kitty_id: usize,
+    active_kitty_id: Option<u32>,
 }
 
 struct PreviewFrame {
@@ -108,7 +108,7 @@ impl Clone for ImagePreview {
             frame_version: self.frame_version,
             scaled: None,
             graphic: None,
-            next_kitty_id: 0,
+            active_kitty_id: None,
         }
     }
 }
@@ -158,6 +158,7 @@ impl KittyGraphic {
         font: (u16, u16),
         cells: Size,
         id: u32,
+        previous_id: Option<u32>,
         background: [u8; 3],
     ) -> Result<Self> {
         let cell_width = u32::from(font.0.max(1));
@@ -182,13 +183,16 @@ impl KittyGraphic {
             .chunks(4096)
             .map(|chunk| std::str::from_utf8(chunk).expect("base64 is ASCII"))
             .collect();
-        let mut transmit = KITTY_DELETE_SEQUENCE.to_string();
+        let mut transmit = String::new();
+        if previous_id.is_none() {
+            transmit.push_str(KITTY_DELETE_SEQUENCE);
+        }
         for (index, chunk) in chunks.iter().enumerate() {
             let more = u8::from(index + 1 < chunks.len());
             if index == 0 {
                 write!(
                     transmit,
-                    "\x1b_Gq=2,i={id},a=T,f=100,t=d,s={width},v={height},c={},r={},C=1,z=-1,m={more};{chunk}\x1b\\",
+                    "\x1b_Gq=2,i={id},a=T,f=100,t=d,s={width},v={height},c={},r={},C=1,m={more};{chunk}\x1b\\",
                     cells.width, cells.height
                 )
                 .expect("writing to a String cannot fail");
@@ -196,6 +200,12 @@ impl KittyGraphic {
                 write!(transmit, "\x1b_Gq=2,i={id},m={more};{chunk}\x1b\\")
                     .expect("writing to a String cannot fail");
             }
+        }
+        if let Some(old) = previous_id {
+            // Place the replacement first, then drop the old frame, so an
+            // animation does not blink between frames.
+            write!(transmit, "\x1b_Ga=d,d=I,i={old},q=2\x1b\\")
+                .expect("writing to a String cannot fail");
         }
         Ok(Self {
             columns: cells.width,
@@ -274,7 +284,7 @@ impl ImagePreview {
             frame_version: 0,
             scaled: None,
             graphic: None,
-            next_kitty_id: 0,
+            active_kitty_id: None,
         })
     }
 
@@ -452,10 +462,17 @@ impl ImagePreview {
             let image = self.current_image().clone();
             let kind = match picker.protocol_type() {
                 ProtocolType::Kitty => {
-                    let id = KITTY_IMAGE_IDS[self.next_kitty_id];
-                    self.next_kitty_id = (self.next_kitty_id + 1) % KITTY_IMAGE_IDS.len();
-                    match KittyGraphic::new(&image, font, size, id, background) {
-                        Ok(kitty) => GraphicKind::Kitty(kitty),
+                    let previous_id = self.active_kitty_id;
+                    let id = match previous_id {
+                        Some(1) => 2,
+                        Some(_) => 1,
+                        None => KITTY_IMAGE_IDS[0],
+                    };
+                    match KittyGraphic::new(&image, font, size, id, previous_id, background) {
+                        Ok(kitty) => {
+                            self.active_kitty_id = Some(id);
+                            GraphicKind::Kitty(kitty)
+                        }
                         Err(_) => return GraphicDraw::Fallback,
                     }
                 }
@@ -517,6 +534,7 @@ impl ImagePreview {
     /// Used when switching tabs, where another image may have reused the id.
     pub fn invalidate_graphic(&mut self) {
         self.graphic = None;
+        self.active_kitty_id = None;
     }
 }
 
@@ -774,7 +792,7 @@ mod tests {
         assert!(buffer.content().iter().any(|cell| {
             cell.symbol().contains("_Gq=2,i=1")
                 && cell.symbol().contains("c=")
-                && cell.symbol().contains("z=-1")
+                && cell.symbol().contains("C=1")
         }));
         let due = preview.next_frame_at;
         assert!(preview.advance(due));
@@ -787,7 +805,7 @@ mod tests {
         assert!(buffer.content().iter().any(|cell| {
             cell.symbol().contains("_Gq=2,i=2")
                 && cell.symbol().contains("c=")
-                && cell.symbol().contains("z=-1")
+                && cell.symbol().contains("C=1")
         }));
     }
 

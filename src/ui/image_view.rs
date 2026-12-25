@@ -45,13 +45,20 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         background[2],
         255,
     ]));
-    let Some(preview) = app.tabs.get_mut(index).and_then(|tab| tab.image.as_mut()) else {
-        return;
-    };
     frame.render_widget(
         ratatui::widgets::Block::default().style(Style::default().bg(theme.editor_bg)),
         body,
     );
+    let graphics_overlay_open =
+        app.palette.is_some() || app.overlay.is_some() || app.confirm.is_some();
+    if graphics_overlay_open
+        && picker.protocol_type() != ratatui_image::picker::ProtocolType::Halfblocks
+    {
+        return;
+    }
+    let Some(preview) = app.tabs.get_mut(index).and_then(|tab| tab.image.as_mut()) else {
+        return;
+    };
     match preview.draw_graphic(&picker, body, frame.buffer_mut(), background) {
         GraphicDraw::Kitty => {
             app.drawn_kitty_image = true;
