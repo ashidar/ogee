@@ -1036,7 +1036,7 @@ impl App {
         }
     }
 
-    fn open_text_tab(&mut self, path: &str) {
+    pub(crate) fn open_text_tab(&mut self, path: &str) {
         let kind = TabKind::File {
             path: path.to_string(),
         };

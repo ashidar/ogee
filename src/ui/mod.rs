@@ -10,6 +10,7 @@ pub mod diff;
 pub mod explorer;
 pub mod file_icons;
 pub mod file_view;
+pub mod footer;
 pub mod graph;
 pub mod image_view;
 pub mod menu;
@@ -47,7 +48,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         area,
     );
 
-    if area.height < 6 || area.width < 40 {
+    if area.height < 7 || area.width < 40 {
         frame.render_widget(
             Paragraph::new("Terminal too small for ogee").style(Style::default().fg(theme.text)),
             area,
@@ -62,12 +63,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    // The command bar keeps one row at the top for the whole window; every
-    // other pane is laid out below it.
+    // The command bar keeps the top row and the footer keeps the bottom row;
+    // every other pane is laid out between them.
     let bar = Rect { height: 1, ..area };
+    let footer_area = Rect {
+        y: area.y + area.height - 1,
+        height: 1,
+        ..area
+    };
     let body = Rect {
         y: area.y + 1,
-        height: area.height - 1,
+        height: area.height - 2,
         ..area
     };
     command_bar::render(frame, bar, app);
@@ -261,7 +267,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         commit::render_options(frame, sidebar, app);
     }
     activity::render_menu(frame, body, app);
-    toast::render(frame, area, app);
+    footer::render(frame, footer_area, app);
+    toast::render(frame, body, app);
     overlay::render(frame, area, app);
     palette::render(frame, body, app);
 
@@ -411,6 +418,29 @@ mod tests {
                 "{name} should paint the window background"
             );
         }
+    }
+
+    #[test]
+    fn toast_sits_above_the_footer() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "a\n").expect("file");
+        let repo = Repo::plain(dir.path()).expect("repo");
+        let mut app = App::new(repo, Config::default()).expect("app");
+        app.set_info("Saved a.txt".to_string());
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 12)).expect("terminal");
+        terminal.draw(|frame| draw(frame, &mut app)).expect("draw");
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<String> = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect();
+        assert!(rows[10].contains("Saved a.txt"), "{rows:?}");
+        assert!(!rows[11].contains("Saved a.txt"), "{rows:?}");
+        assert!(rows[11].contains("j/k"), "{rows:?}");
     }
 
     #[test]

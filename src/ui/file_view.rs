@@ -10,7 +10,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::app::{App, FileFind, FileTab, Focus, SearchHighlight};
 use crate::input::{TAB_WIDTH, VisualLine};
 use crate::syntax::{Highlighter, Language, TokenKind};
-use crate::ui::{pad_spans, right_align, theme::Theme};
+use crate::ui::{pad_spans, theme::Theme};
 
 /// Files larger than this are shown as plain text; highlighting them on every
 /// frame would be far more expensive than it is useful.
@@ -32,7 +32,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
     }
     constraints.push(Constraint::Min(1)); // content
     let rows = Layout::vertical(constraints).split(area);
-    draw_toolbar(frame, rows[0], &theme, file, app);
+    draw_toolbar(frame, rows[0], &theme, file);
     if find_open && let Some(cursor) = draw_find_bar(frame, rows[1], &theme, app) {
         frame.set_cursor_position(cursor);
     }
@@ -253,13 +253,7 @@ fn token_style(theme: &Theme, kind: TokenKind, selected: bool, match_state: u8) 
     }
 }
 
-fn draw_toolbar(
-    frame: &mut Frame,
-    area: Rect,
-    theme: &Theme,
-    file: &crate::app::FileTab,
-    app: &App,
-) {
+fn draw_toolbar(frame: &mut Frame, area: Rect, theme: &Theme, file: &crate::app::FileTab) {
     let mut spans = vec![
         Span::raw("  "),
         Span::styled(file.path.clone(), Style::default().fg(theme.text)),
@@ -272,17 +266,6 @@ fn draw_toolbar(
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    let hints = if app.file_editing {
-        "ctrl+f find   ctrl+s save   esc view mode   "
-    } else {
-        "enter edit   ctrl+f find   "
-    };
-    right_align(
-        &mut spans,
-        area.width as usize,
-        hints,
-        Style::default().fg(theme.dim),
-    );
     frame.render_widget(
         Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.editor_bg)),
         area,

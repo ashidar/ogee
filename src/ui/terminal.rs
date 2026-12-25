@@ -312,7 +312,8 @@ mod tests {
         assert_eq!(area.x, divider_x + 2);
         assert_eq!(area.width, 90 - divider_x - 3);
         assert_eq!(area.y, 3);
-        assert_eq!(area.height, 20 - 1 - 1 - 2);
+        // 20 rows minus the command bar, tab header, terminal frame and footer.
+        assert_eq!(area.height, 20 - 1 - 1 - 2 - 1);
         // The main pane around the terminal keeps the gray frame.
         assert_eq!(buffer[(89, 1)].bg, theme.sidebar_bg);
         assert_eq!(buffer[(area.x - 1, 3)].bg, theme.sidebar_bg);
