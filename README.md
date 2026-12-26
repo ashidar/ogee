@@ -552,7 +552,8 @@ For a one-command release, `scripts/release.sh` does the same steps and then
 publishes to crates.io. It checks the tree, runs fmt/clippy/test, bumps
 `Cargo.toml` and `Cargo.lock`, turns the `Unreleased` changelog section into the
 new version, commits and tags, pushes the branch and tag, and runs
-`cargo publish`:
+`cargo publish`. The `Unreleased` heading is not recreated; add it back to
+`CHANGELOG.md` with the next batch of changes:
 
 ```sh
 scripts/release.sh              # choose patch/minor/major interactively

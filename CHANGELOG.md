@@ -5,8 +5,6 @@ All notable changes to ogee are recorded here. The format follows
 [semantic versioning](https://semver.org/). Entries before 1.0.0 summarise the
 user-facing changes in the Git history.
 
-## [Unreleased]
-
 ## [2.6.1] - 2026-12-26
 
 ### Changed

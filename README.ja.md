@@ -529,7 +529,8 @@ git push origin main --tags
 1 コマンドでリリースするには `scripts/release.sh` を使います。作業ツリーの確認、
 fmt／clippy／test の実行、`Cargo.toml` と `Cargo.lock` の更新、`Unreleased` の
 変更履歴を新しいバージョンに変換、コミットとタグ付け、ブランチとタグの push、
-`cargo publish` までをまとめて行います:
+`cargo publish` までをまとめて行います。`Unreleased` 見出しはリリース後に
+残らないので、次の変更を書くときに `CHANGELOG.md` の先頭へ追加します:
 
 ```sh
 scripts/release.sh              # patch／minor／major を対話式で選択

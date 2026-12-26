@@ -344,9 +344,8 @@ update_changelog() {
     local today
     today=$(date +%Y-%m-%d)
     perl -0pi -e "s/^## \[Unreleased\]/## [$new] - $today/m" "$file"
-    # Leave a fresh Unreleased heading behind, so the next change has somewhere
-    # to go instead of piling into a released section.
-    perl -0pi -e "s/^## \[$new\]/## [Unreleased]\n\n## [$new]/m" "$file"
+    # Do not leave an empty Unreleased heading behind; add one again when the
+    # next batch of changes is written.
 
     local slug link
     slug=$(repo_slug)
